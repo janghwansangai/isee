@@ -70,6 +70,8 @@ pub struct Settings {
     pub face_accuracy: isee_core::people::Accuracy,
     /// 인물: 옆모습을 묶을지 ("all" | "half" | "front")
     pub face_profile: isee_core::people::Profile,
+    /// 화면 색: "dark"(어두운 화면) | "light"(밝은 화면)
+    pub theme: String,
 }
 
 impl Default for Settings {
@@ -99,16 +101,22 @@ impl Default for Settings {
             bg_prefill: true,
             face_accuracy: Default::default(),
             face_profile: Default::default(),
+            theme: "dark".into(),
         }
     }
 }
 
 impl Settings {
     pub fn load(path: &Path) -> Self {
-        let mut s: Settings = std::fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut s: Settings = match std::fs::read(path) {
+            Err(_) => Settings::default(),
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                // 읽을 수 없는 설정 파일은 지우지 않고 옆에 남겨 둔다 (빠른 이동 폴더 등을 되살릴 수 있게)
+                let _ = std::fs::rename(path, path.with_extension("json.bad"));
+                eprintln!("[isee] 설정 파일을 읽지 못해 기본값으로 시작합니다 ({e}). 예전 파일: settings.json.bad");
+                Settings::default()
+            }),
+        };
         s.quick_folders.resize(9, None);
         // 예전 판이 NFD로 저장했을 수 있다 (listing::nfc 참고)
         s.last_folder = s.last_folder.map(isee_core::listing::nfc_string);
@@ -119,8 +127,9 @@ impl Settings {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
+        // 쓰는 도중 꺼져도 설정이 반쯤 잘려 기본값으로 돌아가지 않게 (임시 파일에 쓴 뒤 바꿔 끼움)
         if let Ok(b) = serde_json::to_vec_pretty(self) {
-            let _ = std::fs::write(path, b);
+            let _ = isee_core::sys::write_atomic(path, &b);
         }
     }
 }

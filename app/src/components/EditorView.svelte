@@ -853,7 +853,7 @@
   }
 </script>
 
-<div class="editor" role="dialog" aria-label="편집" tabindex="-1" oncontextmenu={(e) => e.preventDefault()}>
+<div class="editor force-dark" role="dialog" aria-label="편집" tabindex="-1" oncontextmenu={(e) => e.preventDefault()}>
   <div class="topbar">
     <span class="title">편집</span>
     <span class="dim" title={path}>{baseName(path)}</span>

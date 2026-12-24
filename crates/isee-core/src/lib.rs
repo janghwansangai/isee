@@ -19,6 +19,7 @@ pub mod people;
 pub mod places;
 pub mod rename;
 pub mod similar;
+pub mod sys;
 pub mod thumbs;
 pub mod viewer;
 

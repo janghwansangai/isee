@@ -308,7 +308,7 @@
   let keptCount = $derived(items.filter((it) => kept.has(it.path)).length);
 </script>
 
-<div class="compare" oncontextmenu={(e) => e.preventDefault()} role="presentation">
+<div class="compare force-dark" oncontextmenu={(e) => e.preventDefault()} role="presentation">
   <div class="topbar">
     <span class="title">비교 {n}장</span>
     <span class="dim">남길 사진 {keptCount}장</span>

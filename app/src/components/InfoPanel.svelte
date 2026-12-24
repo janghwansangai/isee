@@ -1,6 +1,7 @@
 <script lang="ts">
   import { store } from "../lib/store.svelte";
   import { api, fmtDate, fmtSize, thumbUrl, type Info } from "../lib/api";
+  import Icon from "./Icon.svelte";
 
   let info = $state.raw<Info | null>(null);
   const memo = new Map<string, Info>();
@@ -8,6 +9,31 @@
 
   let entry = $derived(store.entries[store.focus]);
   let multi = $derived(store.selected.size > 1);
+  /** 남김·버림·별점을 매길 수 있는지 (고른 것 가운데 사진이 있을 때) */
+  let images = $derived.by(() => {
+    let n = 0;
+    for (const i of store.selected) if (store.entries[i]?.kind === "image") n++;
+    return n;
+  });
+  /** 한 장이면 그 사진의 표시, 여러 장이면 모두 같을 때만 */
+  let mark = $derived.by(() => {
+    if (!multi) return entry?.kind === "image" ? store.markOf(entry.path) : { flag: 0, rating: 0 };
+    let first: { flag: number; rating: number } | null = null;
+    for (const i of store.selected) {
+      const e = store.entries[i];
+      if (e?.kind !== "image") continue;
+      const m = store.markOf(e.path);
+      if (!first) first = m;
+      else if (first.flag !== m.flag || first.rating !== m.rating) return { flag: 0, rating: 0 };
+    }
+    return first ?? { flag: 0, rating: 0 };
+  });
+  function setFlag(f: number) {
+    store.setMarks(store.imageTargets(), mark.flag === f ? 0 : f);
+  }
+  function setRating(r: number) {
+    store.setMarks(store.imageTargets(), undefined, mark.rating === r ? 0 : r);
+  }
   let totalSize = $derived.by(() => {
     let s = 0;
     for (const i of store.selected) s += store.entries[i]?.size ?? 0;
@@ -43,8 +69,26 @@
 </script>
 
 <aside class="panel" aria-label="정보">
+  {#snippet marks()}
+    <div class="marks">
+      <button class="flag pick" class:on={mark.flag === 1} onclick={() => setFlag(1)} title="남김 (P) · 다시 누르면 지움">
+        <Icon name="check" size={15} weight={2.4} />남김
+      </button>
+      <button class="flag reject" class:on={mark.flag === -1} onclick={() => setFlag(-1)} title="버림 (X) · 다시 누르면 지움">
+        <Icon name="x" size={15} weight={2.4} />버림
+      </button>
+    </div>
+    <div class="stars" role="group" aria-label="별점 (숫자 1~5)">
+      {#each [1, 2, 3, 4, 5] as k (k)}
+        <button class="star" class:on={k <= mark.rating} onclick={() => setRating(k)} aria-label="별점 {k}" title="별점 {k}{k === mark.rating ? ' · 다시 누르면 지움' : ''}">
+          <Icon name="star" size={20} fill={k <= mark.rating} />
+        </button>
+      {/each}
+    </div>
+  {/snippet}
   {#if multi}
     <div class="title">{store.selected.size}개 선택</div>
+    {#if images}{@render marks()}{/if}
     <dl>
       <dt>총 크기</dt>
       <dd>{fmtSize(totalSize)}</dd>
@@ -56,6 +100,7 @@
       </div>
     {/if}
     <div class="title" title={entry.name}>{entry.name}</div>
+    {#if entry.kind === "image"}{@render marks()}{/if}
     <dl>
       {#if entry.kind !== "dir"}
         <dt>크기</dt>
@@ -123,7 +168,7 @@
     height: 180px;
     margin-bottom: 10px;
     border-radius: var(--radius);
-    background: #1a1b1f;
+    background: var(--thumb-bg);
     overflow: hidden;
   }
   .preview img {
@@ -151,6 +196,56 @@
     color: var(--text-dim);
     word-break: break-all;
     font-variant-numeric: tabular-nums;
+  }
+  .marks {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .flag {
+    flex: 1;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+  }
+  .flag:hover {
+    background: var(--hover);
+  }
+  .flag.pick.on {
+    color: var(--ok-text);
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 16%, transparent);
+  }
+  .flag.reject.on {
+    color: var(--no-text);
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  }
+  .stars {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 12px;
+  }
+  .star {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-faint);
+  }
+  .star.on {
+    color: var(--star);
+  }
+  .star:hover {
+    background: var(--hover);
   }
   .none {
     color: var(--text-faint);

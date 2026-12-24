@@ -1030,7 +1030,7 @@
     font-size: 12px;
   }
   .person.unsorted .name {
-    color: #f0c674;
+    color: var(--warn-text);
     font-weight: 600;
   }
   .check {
@@ -1073,9 +1073,9 @@
     color: var(--text-dim);
   }
   .btn.danger {
-    background: #3a2224;
-    border-color: #5a2c30;
-    color: #ffb4b4;
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    color: var(--danger-text);
   }
   .install {
     max-width: 560px;
@@ -1135,7 +1135,7 @@
     flex: none;
     border-radius: 50%;
     object-fit: cover;
-    background: #111214;
+    background: var(--photo-bg);
   }
   .info {
     display: flex;
@@ -1217,7 +1217,7 @@
     background: var(--hover);
   }
   .face.auto {
-    border-color: #8a7330;
+    border-color: color-mix(in srgb, var(--c-pick) 70%, transparent);
   }
   .face.picked {
     border-color: var(--accent);
@@ -1228,7 +1228,7 @@
     height: 108px;
     border-radius: 6px;
     object-fit: cover;
-    background: #111214;
+    background: var(--photo-bg);
   }
   .fname {
     font-size: 11px;
@@ -1264,7 +1264,7 @@
     height: 108px;
     border-radius: 6px;
     object-fit: cover;
-    background: #111214;
+    background: var(--photo-bg);
   }
   .scroller {
     user-select: none;
@@ -1283,7 +1283,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--overlay);
   }
   .modal {
     width: min(560px, calc(100vw - 32px));
@@ -1295,7 +1295,7 @@
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--panel);
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 16px 48px var(--shadow);
   }
   .modal h3 {
     margin: 0;
@@ -1348,7 +1348,7 @@
     height: 30px;
     border-radius: 50%;
     object-fit: cover;
-    background: #111214;
+    background: var(--photo-bg);
   }
   .pick-name {
     flex: 1;
@@ -1360,8 +1360,8 @@
   .tag {
     padding: 1px 6px;
     border-radius: 4px;
-    background: #3a3322;
-    color: #f0c674;
+    background: var(--warn-bg);
+    color: var(--warn-text);
     font-size: 11px;
   }
   .choices {

@@ -67,7 +67,7 @@
     position: fixed;
     inset: 0;
     z-index: 90;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--overlay);
   }
   .dialog {
     position: fixed;
@@ -82,7 +82,7 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--panel);
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 16px 48px var(--shadow);
     font-size: 13px;
   }
   .body {

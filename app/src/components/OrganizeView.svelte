@@ -595,8 +595,8 @@
     color: var(--text-dim);
   }
   .flag.warn {
-    background: #3a3020;
-    color: #ffd27a;
+    background: var(--warn-bg);
+    color: var(--warn-text);
   }
   .folders {
     flex: 1;
@@ -651,7 +651,7 @@
     flex: none;
     object-fit: cover;
     border-radius: 3px;
-    background: #111214;
+    background: var(--photo-bg);
   }
   .thumb.video {
     display: flex;

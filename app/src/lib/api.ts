@@ -98,6 +98,8 @@ export interface Settings {
   face_accuracy: "low" | "normal" | "high";
   /** 인물: 옆모습 묶기 (all 모두 · half 많이 돌린 얼굴 빼기 · front 정면만) */
   face_profile: "all" | "half" | "front";
+  /** 화면 색 */
+  theme: "dark" | "light";
 }
 
 // ───── 인물 (8단계) ─────
@@ -134,6 +136,15 @@ export interface PeopleReport {
   /** 얼굴이 아주 많아 빠른 방식으로 묶었다 */
   fast: boolean;
   ms: number;
+}
+
+/** 이 컴퓨터의 성능에 맞춘 작업 크기 (엔진 sys::Plan) */
+export interface PerfPlan {
+  tier: "low" | "mid" | "high";
+  cores: number;
+  ram_gb: number;
+  frame_keep: number;
+  prefetch: number[];
 }
 
 /** 클라우드 사진 내려받기 진행 */
@@ -479,6 +490,10 @@ export const api = {
   /** 오류 신고 페이지 (place: 지금 화면 이름) */
   openBugReport: (place: string) => invoke("open_bug_report", { place }),
   appInfo: () => invoke<AppInfo>("app_info"),
+  /** 이 컴퓨터에 맞춘 작업 크기 */
+  perfPlan: () => invoke<PerfPlan>("perf_plan"),
+  /** 이 컴퓨터에서 저장할 수 있는 형식 */
+  convertFormats: () => invoke<OutFormat[]>("convert_formats"),
   facesReport: (sc: Scope) =>
     invoke<PeopleReport>("faces_report", { folder: sc.path, recursive: sc.recursive, extra: sc.extra }),
   facesName: (faces: number[], person: number | null, name: string | null) =>

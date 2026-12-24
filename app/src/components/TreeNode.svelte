@@ -124,11 +124,11 @@
   .ico {
     display: inline-flex;
     flex: none;
-    color: #6ea0ff;
+    color: var(--dir);
   }
   .ico.cloud,
   .ico.volume {
-    color: #9aa3b8;
+    color: var(--text-dim);
   }
   .label {
     overflow: hidden;

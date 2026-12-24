@@ -60,6 +60,7 @@ const DEFAULT_SETTINGS: Settings = {
   organize_copy: false,
   face_accuracy: "normal",
   face_profile: "all",
+  theme: "dark",
 };
 
 class Store {
@@ -178,6 +179,12 @@ class Store {
 
   /** 보는 범위 창 */
   scopeOpen = $state(false);
+  /** 도구 막대에서 펼친 묶음 메뉴 ("pick" | "org" | "make" | "view") */
+  toolMenu = $state<string | null>(null);
+  /** 크기·형식·용량 바꾸기 창 */
+  convertOpen = $state(false);
+  /** 크게 볼 때 미리 불러올 앞뒤 사진 (+1 다음, -1 이전). 컴퓨터 성능에 맞춰 엔진이 정해 준다 */
+  prefetch: number[] = [1, 2, -1];
 
   async open(path: string, opts: { push?: boolean; selectPath?: string; keepScroll?: boolean } = {}) {
     const push = opts.push ?? true;

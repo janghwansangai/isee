@@ -455,9 +455,9 @@
     transition: width 0.2s;
   }
   .btn.danger {
-    background: #3a2224;
-    border-color: #5a2c30;
-    color: #ffb4b4;
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    color: var(--danger-text);
   }
   .btn:disabled {
     opacity: 0.4;
@@ -528,7 +528,7 @@
     color: var(--text);
   }
   .link.danger {
-    color: #ff9c9c;
+    color: var(--no-text);
   }
   .link:disabled {
     opacity: 0.4;
@@ -574,7 +574,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #111214;
+    background: var(--photo-bg);
     border-radius: 4px;
     overflow: hidden;
   }
@@ -616,7 +616,7 @@
     border-radius: 4px;
     background: rgba(20, 20, 22, 0.8);
     border: 1px solid var(--border);
-    color: #ff9c9c;
+    color: var(--no-text);
     font-size: 12px;
     line-height: 16px;
     text-align: center;

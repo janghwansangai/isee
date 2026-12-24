@@ -17,11 +17,14 @@
     onOpen,
     onContext,
     onDragStart,
+    extraBottom = 0,
   }: {
     cols?: number;
     onOpen: (i: number) => void;
     onContext: (i: number, e: MouseEvent) => void;
     onDragStart: (e: PointerEvent) => void;
+    /** 아래에 떠 있는 작업 막대만큼 더 내려 볼 수 있게 (마지막 줄이 가려지지 않게) */
+    extraBottom?: number;
   } = $props();
 
   const GAP = 8;
@@ -80,7 +83,7 @@
     const top = top0 + Math.floor(t / cols) * rowH;
     const margin = list ? 0 : GAP;
     if (top < el.scrollTop + hidTop) el.scrollTop = top - hidTop - margin;
-    else if (top + rowH > el.scrollTop + height) el.scrollTop = top + rowH - height + margin;
+    else if (top + rowH > el.scrollTop + height - extraBottom) el.scrollTop = top + rowH - height + extraBottom + margin;
     store.scrollTo = -1;
   });
 
@@ -281,7 +284,7 @@
       <button class="lkind" class:on={by === "type"} onclick={() => sortBy("type")}>종류 {by === "type" ? arrow : ""}</button>
     </div>
   {/if}
-  <div class="canvas" style="height:{rows * rowH + cy0 + (list ? 0 : PAD)}px">
+  <div class="canvas" style="height:{rows * rowH + cy0 + (list ? 0 : PAD) + extraBottom}px">
     {#each visible as i (store.entries[i].path)}
       {@const e = store.entries[i]}
       {@const x = list ? 0 : PAD + (i % cols) * (cellW + GAP)}
@@ -403,7 +406,7 @@
     align-items: center;
     justify-content: center;
     border-radius: var(--radius);
-    background: #1c1d21;
+    background: var(--thumb-bg);
     overflow: hidden;
     border: 2px solid transparent;
   }
@@ -456,14 +459,14 @@
     width: 20px;
     height: 20px;
     border-radius: 10px;
-    background: #d94848;
+    background: #d24b4b;
     color: white;
     font-size: 12px;
     font-weight: 700;
   }
   .flag.pick {
     background: var(--ok);
-    color: #08140e;
+    color: #fff;
   }
   .stars {
     position: absolute;
@@ -473,7 +476,7 @@
     padding: 0 4px;
     border-radius: 4px;
     background: rgba(0, 0, 0, 0.55);
-    color: #f5c451;
+    color: #ffcf5a;
     font-size: 11px;
     letter-spacing: 1px;
   }
@@ -510,7 +513,7 @@
     border-color: var(--accent-line);
   }
   .cell.focus:not(.sel) .thumb {
-    border-color: #4a4b55;
+    border-color: var(--scroll-hover);
   }
   .cell.drop .thumb {
     background: var(--accent-soft);
@@ -532,17 +535,17 @@
     color: var(--text);
   }
   .kind {
-    color: #6d7080;
+    color: var(--text-faint);
     display: flex;
   }
   .kind.dir {
-    color: #6ea0ff;
+    color: var(--dir);
   }
   .kind.video {
-    color: #c48cff;
+    color: var(--c-make);
   }
   .kind.pdf {
-    color: #ff7a7a;
+    color: var(--no-text);
   }
   .empty {
     position: absolute;
@@ -596,14 +599,14 @@
     color: var(--text-dim);
   }
   .row.odd {
-    background: rgba(255, 255, 255, 0.025);
+    background: color-mix(in srgb, var(--text) 3%, transparent);
   }
   .row.sel {
     background: var(--accent-soft);
     color: var(--text);
   }
   .row.focus:not(.sel) {
-    box-shadow: inset 0 0 0 1px #4a4b55;
+    box-shadow: inset 0 0 0 1px var(--scroll-hover);
   }
   .row.drop {
     background: var(--accent-soft);
@@ -666,7 +669,7 @@
   }
   .lflag {
     flex: none;
-    color: #d94848;
+    color: var(--no-text);
     font-weight: 700;
     font-size: 12px;
   }
@@ -675,13 +678,13 @@
   }
   .lstars {
     flex: none;
-    color: #f5c451;
+    color: var(--star);
     font-size: 11px;
     letter-spacing: 1px;
   }
   .lcloud {
     flex: none;
-    color: #9fc4ff;
+    color: var(--info-text);
     font-size: 12px;
   }
   .lfolder {

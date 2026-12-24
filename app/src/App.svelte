@@ -38,9 +38,28 @@
   import BgPanel from "./components/BgPanel.svelte";
   import AboutDialog from "./components/AboutDialog.svelte";
   import HelpDialog from "./components/HelpDialog.svelte";
+  import ActionBar from "./components/ActionBar.svelte";
+  import ConvertPanel from "./components/ConvertPanel.svelte";
+  import Safe from "./components/Safe.svelte";
   import { checkForUpdate, scheduleUpdateCheck } from "./lib/update";
+  import { setFrameKeep } from "./lib/frames";
 
   let cols = $state(1);
+  /** 설정을 다 읽었는지 (그 전에는 화면 색을 바꾸지 않는다: main.ts가 지난번 색을 먼저 칠해 둠) */
+  let settingsReady = $state(false);
+  $effect(() => {
+    if (!settingsReady) return;
+    const t = store.settings.theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try {
+      localStorage.setItem("isee.theme", t);
+    } catch {
+      // 저장소를 못 쓰면 다음 실행 때 잠깐 어두운 화면으로 시작할 뿐
+    }
+  });
+  /** 사진을 고르면 아래에 작업 막대 (사진 목록 화면에서만) */
+  let showActions = $derived(store.selected.size > 0 && store.viewer < 0);
+  let culling = $derived(store.settings.culling ? store.cullCounts() : null);
 
   /** 왼쪽 위치 목록 폭: 경계를 끄는 동안은 화면에서만 바꾸고, 놓을 때 설정에 저장한다 (두 번 누르면 기본 폭). */
   const SIDE_DEFAULT = 230;
@@ -318,6 +337,20 @@
       }
       return;
     }
+    // 크기·형식 창: Esc로 닫고, 나머지 키는 받지 않는다
+    if (store.convertOpen) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        store.convertOpen = false;
+      }
+      return;
+    }
+    // 도구 막대 묶음 메뉴: Esc로 닫는다
+    if (store.toolMenu && e.key === "Escape") {
+      e.preventDefault();
+      store.toolMenu = null;
+      return;
+    }
     // 사용 설명서 (맥은 메뉴 단축키로도 온다)
     if (e.key === "F1" && !isMac) {
       e.preventDefault();
@@ -577,6 +610,10 @@
     if (!ctxPending) return;
     ctxPending = false;
     clearTimeout(ctxTimer);
+    showContextMenu();
+  }
+  /** 작업 막대의 "더 보기": 이미 단추를 뗀 뒤이므로 바로 우클릭 메뉴를 띄운다 */
+  function showContextMenu() {
     const paths = store.targets();
     if (!paths.length) return;
     api.contextMenu(store.imageTargets().length, paths.length);
@@ -685,6 +722,15 @@
         api.takePendingOpen(),
       ]);
       store.settings = s;
+      settingsReady = true;
+      // 컴퓨터 성능에 맞춘 미리 불러오기 (화면을 그리는 것을 기다리지 않게 따로)
+      api
+        .perfPlan()
+        .then((p) => {
+          setFrameKeep(p.frame_keep);
+          if (p.prefetch.length) store.prefetch = p.prefetch;
+        })
+        .catch(() => undefined);
       store.places = places;
       mark("설정");
       if (pending) await openPath(pending);
@@ -706,7 +752,9 @@
       );
     })();
 
+    // 백그라운드 작업 상태는 0.7초마다. 창이 가려져 있으면(최소화 등) 묻지 않는다 (노트북 배터리)
     const timer = setInterval(async () => {
+      if (document.hidden) return;
       stats = await api.stats();
     }, 700);
     const unlisten = [
@@ -751,9 +799,9 @@
 <svelte:window onkeydown={onKey} onpointerup={() => ctxPending && openContextMenu()} />
 
 <div class="app" class:info={store.settings.show_info} class:resizing={sideDrag !== null} style:--side-w="{sideW}px">
-  <div class="toolbar"><Toolbar /></div>
+  <div class="toolbar"><Safe name="도구 막대"><Toolbar onAction={onMenu} /></Safe></div>
   <div class="side">
-    <Sidebar />
+    <Safe name="위치 목록"><Sidebar /></Safe>
     <div
       class="side-resize"
       role="separator"
@@ -765,16 +813,24 @@
     ></div>
   </div>
   <main class="main">
-    <Grid bind:cols onOpen={openEntry} onContext={() => onContext()} {onDragStart} />
+    <Safe name="사진 목록">
+      <Grid bind:cols onOpen={openEntry} onContext={() => onContext()} {onDragStart} extraBottom={showActions ? 84 : 0} />
+    </Safe>
+    {#if showActions}
+      <Safe name="작업 막대"><ActionBar onAction={onMenu} onMore={showContextMenu} /></Safe>
+    {/if}
   </main>
   {#if store.settings.show_info}
-    <div class="info"><InfoPanel /></div>
+    <div class="info"><Safe name="정보 칸"><InfoPanel /></Safe></div>
   {/if}
   <footer class="status">
     <span>사진 {imageCount.toLocaleString()}장{store.dirCount > 1 ? ` · 폴더 ${store.dirCount.toLocaleString()}개` : ""}</span>
     {#if dirCount}<span>폴더 {dirCount}개</span>{/if}
     {#if otherCount}<span>기타 {otherCount}개</span>{/if}
     {#if store.selected.size > 1}<span>{store.selected.size}개 선택 · {fmtSize(selSize)}</span>{/if}
+    {#if culling}
+      <span class="cull">빠른 고르기 · <b class="pick">남김 {culling.picked}</b> · <b class="reject">버림 {culling.rejected}</b> · 미정 {culling.unflagged}</span>
+    {/if}
     <span class="spacer"></span>
     <button class="bg-chip" class:busy={!!bgLabel} onclick={() => (bgOpen = !bgOpen)} title="백그라운드 작업 보기·켜기·끄기">
       {bgLabel || "백그라운드 작업"}{stats?.bg && !stats.bg.prefill ? " · 미리 만들기 꺼짐" : ""}
@@ -796,38 +852,46 @@
     }}
     role="presentation"
   >
-    <Viewer bind:this={viewer} />
+    <Safe name="크게 보기" overlay onclose={() => (store.viewer = -1)}>
+      <Viewer bind:this={viewer} onAction={onMenu} onMark={markAndAdvance} />
+    </Safe>
   </div>
 {/if}
 
 {#if store.similar}
-  <SimilarView bind:this={similarView} />
+  <Safe name="비슷한 사진" overlay onclose={() => (store.similar = false)}><SimilarView bind:this={similarView} /></Safe>
 {/if}
 
 {#if store.organize}
-  <OrganizeView bind:this={organizeView} />
+  <Safe name="날짜·장소 정리" overlay onclose={() => (store.organize = null)}><OrganizeView bind:this={organizeView} /></Safe>
 {/if}
 
 {#if store.print}
-  <PrintView entries={store.print} onclose={() => (store.print = null)} />
+  <Safe name="인쇄" overlay onclose={() => (store.print = null)}>
+    <PrintView entries={store.print} onclose={() => (store.print = null)} />
+  </Safe>
 {/if}
 
 {#if store.people}
   <div class="people-layer" class:under={store.viewer >= 0}>
-    <PeopleView bind:this={peopleView} />
+    <Safe name="인물" overlay onclose={() => (store.people = null)}><PeopleView bind:this={peopleView} /></Safe>
   </div>
 {/if}
 
 {#if store.compare}
-  <Compare bind:this={compareView} />
+  <Safe name="비교" overlay onclose={() => (store.compare = null)}><Compare bind:this={compareView} /></Safe>
 {/if}
 
 {#if store.editor}
-  <EditorView bind:this={editorView} />
+  <Safe name="편집" overlay onclose={() => (store.editor = null)}><EditorView bind:this={editorView} /></Safe>
 {/if}
 
 {#if store.video}
-  <VideoPlayer />
+  <Safe name="동영상" overlay onclose={() => (store.video = null)}><VideoPlayer /></Safe>
+{/if}
+
+{#if store.convertOpen}
+  <Safe name="크기·형식 창" overlay onclose={() => (store.convertOpen = false)}><ConvertPanel onAction={onMenu} /></Safe>
 {/if}
 
 {#if store.scopeOpen}
@@ -857,7 +921,7 @@
 
 {#if store.progress}
   {@const p = store.progress}
-  <div class="toast progress" role="status">
+  <div class="toast progress" class:lifted={showActions} role="status">
     {#if p.bytes}
       {p.label} 중 · {p.done.toLocaleString()} / {p.total.toLocaleString()}개 · {fmtSize(p.bytes[0])} / {fmtSize(p.bytes[1])}
       <span class="bar"><span style="width:{(p.bytes[0] / Math.max(1, p.bytes[1])) * 100}%"></span></span>
@@ -869,7 +933,7 @@
   </div>
 {:else if store.toast}
   {#key store.toast.id}
-    <div class="toast" class:error={store.toast.error} role="status">
+    <div class="toast" class:error={store.toast.error} class:lifted={showActions} role="status">
       {store.toast.message}
       {#if store.toast.undo}
         <button onclick={() => store.undo()}>되돌리기 <kbd>{isMac ? "⌘Z" : "Ctrl+Z"}</kbd></button>
@@ -883,7 +947,7 @@
     display: grid;
     /* 창을 줄이면 위치 목록도 창 폭의 40%까지만 */
     grid-template-columns: min(var(--side-w, 230px), 40vw) 1fr;
-    grid-template-rows: 40px 1fr 26px;
+    grid-template-rows: 52px 1fr 28px;
     grid-template-areas:
       "toolbar toolbar"
       "side main"
@@ -891,7 +955,7 @@
     height: 100vh;
   }
   .app.info {
-    grid-template-columns: min(var(--side-w, 230px), 40vw) 1fr 260px;
+    grid-template-columns: min(var(--side-w, 230px), 40vw) 1fr 280px;
     grid-template-areas:
       "toolbar toolbar toolbar"
       "side main info"
@@ -939,6 +1003,7 @@
     grid-area: main;
     min-height: 0;
     min-width: 0;
+    position: relative;
   }
   .info {
     grid-area: info;
@@ -974,7 +1039,16 @@
     color: var(--text-dim);
   }
   .hud {
-    color: #7fd8a4;
+    color: var(--ok-text);
+  }
+  .cull {
+    color: var(--text-dim);
+  }
+  .cull .pick {
+    color: var(--ok-text);
+  }
+  .cull .reject {
+    color: var(--no-text);
   }
   .ghost {
     position: fixed;
@@ -986,7 +1060,7 @@
     color: white;
     font-size: 12px;
     font-weight: 600;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 4px 14px var(--shadow);
   }
   .toast {
     position: fixed;
@@ -999,11 +1073,15 @@
     gap: 14px;
     padding: 9px 14px;
     border-radius: 8px;
-    background: #2f3037;
+    background: var(--panel-2);
     border: 1px solid var(--border);
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 30px var(--shadow);
     max-width: min(640px, calc(100vw - 32px));
     animation: rise 0.12s ease-out;
+  }
+  /* 작업 막대가 떠 있으면 그 위로 */
+  .toast.lifted {
+    bottom: 120px;
   }
   .toast.progress {
     gap: 12px;
@@ -1023,7 +1101,7 @@
     transition: width 0.1s;
   }
   .toast.error {
-    border-color: rgba(255, 100, 100, 0.5);
+    border-color: var(--danger-border);
   }
   .toast button {
     color: var(--accent);

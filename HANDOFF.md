@@ -17,6 +17,7 @@
 - ❌ 막힘: 사용자 윈도우 PC에서 "업데이트 확인"이 한참 뒤 실패(맥은 0.13초). 학교망 GitHub 차단·프록시 의심, 실패 창의 "자세한 내용" 문구를 아직 못 받음.
 
 ## 다음 할 일 (우선순위순)
+0. (2026-12-24) 화면 다시 디자인(시안 A)과 성능·점검을 적용함, 커밋·배포 전. 성능: 컴퓨터에 맞춘 작업 크기(`isee_core::sys`, 화면은 `perf_plan`), 점검: 의존성 취약점 0, DB 손상 복구·설정 안전 저장·화면 오류 울타리(`Safe.svelte`). 기록은 `docs/BENCH.md` 10장·`docs/UI-REDESIGN.md`
 1. 윈도우 업데이트 실패 원인: 사용자에게 0.1.9+ 실패 창 문구와 브라우저로 GitHub 내려받기가 되는지 받기. GitHub 차단이면 윈도우 setup.exe(12.6MB < Workers 25MiB)·latest.json을 Cloudflare 사이트에도 올리고 두 번째 updater endpoint로 추가 (맥 tar.gz 35MB는 한도 초과)
 2. 윈도우 실기 확인 안 된 것: 인쇄(Edge 인쇄 창), 업데이트, 휴지통 되돌리기, 탐색기 우클릭 메뉴, 드라이브 이름(탐색기식 "로컬 디스크 (C:)" — `listing::drive_display_name`)
 3. 사용자에게 제안해 둔 것: 공개 저장소의 GitHub secret scanning·push protection·Dependabot 켜기 (사용자 허락 필요)
@@ -24,10 +25,12 @@
 ## 수정 지도 (이걸 바꾸려면 → 여기)
 - 앱 명령·상태·이벤트 → `app/src-tauri/src/lib.rs` (거의 모든 Tauri 명령), 메뉴 → `menu.rs`, 파일 복사·붙여넣기용 운영체제 클립보드 → `clip.rs` (붙여넣기 자체는 `fsops::paste`), 사진 주소 isee:// → `protocol.rs`, 인쇄 창 → `print.rs`
 - 무거운 작업(목록·디코딩·분석·얼굴·클라우드) → `crates/isee-core/src/*.rs` (`cloud.rs`, `people.rs`, `analysis.rs`, `fsops.rs` …)
+- 도구 막대 묶음(고르기·정리·만들기·보기) → `Toolbar.svelte`+`ToolMenu.svelte`, 고르면 뜨는 작업 막대 → `ActionBar.svelte`, 크기·형식 창 → `ConvertPanel.svelte`, 화면 색(밝은/어두운, 묶음 색) → `app.css` 변수 (사진 화면은 `.force-dark`)
 - 화면 상태·공통 동작 → `app/src/lib/store.svelte.ts`, 명령 호출 타입 → `app/src/lib/api.ts`, 키·메뉴 연결 → `app/src/App.svelte`
 - 인쇄 배치·그리기 → `app/src/lib/print.ts` + `components/PrintView.svelte`
 - 업데이트 확인 → `app/src/lib/update.ts`, 사용 설명서 → `components/HelpDialog.svelte`
 - 배포 → `.github/workflows/release.yml`, `scripts/publish.sh` · 사이트 → `site/index.html`, `site/_headers`, `wrangler.jsonc`
+- 컴퓨터 성능별 작업 크기·DB 손상 복구·안전한 파일 쓰기 → `crates/isee-core/src/sys.rs`
 - 결정·측정 기록 → `docs/PLAN.md`(상태 머리말을 버전마다 갱신), `docs/BENCH.md`
 
 ## 주의사항 (코드만 봐서는 모르는 것)
@@ -52,3 +55,11 @@
 - 업데이트 서명 키 — GitHub 비밀값 `TAURI_SIGNING_PRIVATE_KEY`·`_PASSWORD`, 로컬 `~/.tauri/isee-updater.key`
 - 맥 서명 인증서 — GitHub 비밀값 `MACOS_CERT_P12`·`MACOS_CERT_PASSWORD`, 로컬 `~/.tauri/isee-macos-codesign.*`
 - Cloudflare — 사용자 계정 wrangler OAuth 로그인(이 컴퓨터), 코드에 키 없음
+
+## 대시보드 기록 (자동 · 직접 고치지 말 것)
+<!-- vibe:auto:start -->
+- 마지막 작업: 맥(Mac) · 지메일 Claude · 11-20 18:11 · "이미지 파일 뷰어 및 관리기"
+- ⚠️ 12-10 12:18 target 정리됨 → 실행 전 `cargo build (또는 mvn package)`
+- ⚠️ 12-10 12:18 app/node_modules 정리됨 → 실행 전 `npm install`
+- 명령어: 현황 `vibe status --brief` · 배포 `vibe deploy` · 빌드 `vibe build` · 메모 `vibe note "…"`
+<!-- vibe:auto:end -->

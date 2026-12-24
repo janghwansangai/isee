@@ -5,6 +5,12 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Icon from "./Icon.svelte";
 
+  /** 아래 작업 막대: 메뉴·우클릭과 같은 명령(onAction), 남김·버림·별점(onMark: 빠른 고르기면 다음 사진으로) */
+  let {
+    onAction = () => {},
+    onMark = () => {},
+  }: { onAction?: (id: string) => void; onMark?: (flag: number | undefined, rating: number | undefined) => void } = $props();
+
   let stage: HTMLDivElement;
   let canvas: HTMLCanvasElement;
   let vw = $state(0);
@@ -71,9 +77,9 @@
     drawFrame(canvas, f);
   }
 
-  /** 다음 2장과 이전 1장을 미리 준비 */
+  /** 앞뒤 사진을 미리 준비 (보통 다음 2장·이전 1장, 메모리가 넉넉하면 다음 3장·이전 2장) */
   function prefetch(b: [number, number]) {
-    for (const d of [1, 2, -1]) {
+    for (const d of store.prefetch) {
       const i = imgs[pos + d];
       if (i !== undefined) load(store.entries[i].path, store.entries[i].mtime, b);
     }
@@ -291,7 +297,7 @@
   let showingFrame = $derived(!!frame && framePath === entry?.path);
 </script>
 
-<div class="viewer" class:full={fullscreen}>
+<div class="viewer force-dark" class:full={fullscreen}>
   <div
     class="stage"
     bind:this={stage}
@@ -350,6 +356,37 @@
   <button class="nav next" onclick={() => go(1)} disabled={pos >= imgs.length - 1} aria-label="다음 사진">
     <Icon name="forward" size={28} />
   </button>
+
+  {#if entry}
+    {@const mk = store.marks[entry.path]}
+    <div class="actbar" class:raised={store.settings.culling} role="toolbar" aria-label="이 사진으로 할 일">
+      <div class="grp">
+        <button class="act pick" class:on={mk?.flag === 1} onclick={() => onMark(mk?.flag === 1 ? 0 : 1, undefined)} title="남김 (P)">
+          <Icon name="check" size={20} weight={2} /><span>남김</span>
+        </button>
+        <button class="act reject" class:on={mk?.flag === -1} onclick={() => onMark(mk?.flag === -1 ? 0 : -1, undefined)} title="버림 (X)">
+          <Icon name="x" size={20} weight={2} /><span>버림</span>
+        </button>
+        <div class="stars" role="group" aria-label="별점 (숫자 1~5)">
+          {#each [1, 2, 3, 4, 5] as k (k)}
+            <button class="star" class:on={k <= (mk?.rating ?? 0)} onclick={() => onMark(undefined, k === mk?.rating ? 0 : k)} aria-label="별점 {k}" title="별점 {k}">
+              <Icon name="star" size={17} fill={k <= (mk?.rating ?? 0)} />
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div class="grp">
+        <button class="act make" onclick={() => onAction("ctx:turn:cw90")} title="시계 방향 90° (R · 반대로 Shift+R)"><Icon name="rotate" size={20} weight={1.8} /><span>돌리기</span></button>
+        <button class="act make" onclick={() => onAction("edit")} title="편집 (E)"><Icon name="adjust" size={20} weight={1.8} /><span>편집</span></button>
+        <button class="act make" onclick={() => onAction("ctx:share")} title="공유용으로 저장: 2048px · JPG · 위치 정보 지우기"><Icon name="share" size={20} weight={1.8} /><span>공유용</span></button>
+        <button class="act make" onclick={() => onAction("print")} title="인쇄"><Icon name="print" size={20} weight={1.8} /><span>인쇄</span></button>
+      </div>
+      <div class="grp">
+        <button class="act org" onclick={() => onAction("ctx:move_to")} title="다른 폴더로 옮기기 (숫자 1~9: 빠른 이동)"><Icon name="move" size={20} weight={1.8} /><span>옮기기</span></button>
+        <button class="act danger" onclick={() => store.trashTargets()} title="휴지통으로 (Delete)"><Icon name="trash" size={20} weight={1.8} /><span>휴지통</span></button>
+      </div>
+    </div>
+  {/if}
 
   {#if store.settings.culling && entry}
     {@const m = store.marks[entry.path]}
@@ -462,6 +499,90 @@
   }
   .next {
     right: 8px;
+  }
+  /* 아래 작업 막대: 위 막대처럼 마우스가 화면 위에 있을 때만 보인다 */
+  .actbar {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    padding: 5px;
+    border-radius: 16px;
+    background: var(--bar);
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 36px var(--shadow);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .actbar.raised {
+    bottom: 62px;
+  }
+  .viewer:hover .actbar {
+    opacity: 1;
+  }
+  .grp {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .grp + .grp {
+    border-left: 1px solid var(--border);
+  }
+  .act {
+    width: 58px;
+    height: 52px;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  .act span {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .act:hover {
+    background: var(--hover);
+  }
+  .act.pick {
+    color: var(--ok-text);
+  }
+  .act.reject,
+  .act.danger {
+    color: var(--no-text);
+  }
+  .act.make {
+    color: var(--c-make);
+  }
+  .act.org {
+    color: var(--c-org);
+  }
+  .act.on {
+    background: var(--hover);
+    box-shadow: inset 0 0 0 1.5px currentColor;
+  }
+  .stars {
+    display: flex;
+    padding: 0 4px;
+  }
+  .star {
+    width: 26px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--text-faint);
+  }
+  .star.on {
+    color: var(--star);
+  }
+  .star:hover {
+    background: var(--hover);
   }
   .cullbar {
     position: absolute;

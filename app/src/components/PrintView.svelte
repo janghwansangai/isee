@@ -303,7 +303,7 @@
   }
   .note.warn {
     margin-top: 6px;
-    color: #f0b45a;
+    color: var(--warn-text);
   }
   .modes {
     display: flex;
@@ -403,7 +403,7 @@
   }
   canvas {
     display: block;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 6px 24px var(--shadow);
   }
   .hint {
     position: absolute;

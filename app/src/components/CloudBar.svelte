@@ -136,7 +136,7 @@
   }
   .note {
     font-size: 12px;
-    color: #9fc4ff;
+    color: var(--info-text);
     font-variant-numeric: tabular-nums;
   }
   .dim {
@@ -156,6 +156,6 @@
   .bar > span {
     display: block;
     height: 100%;
-    background: #9fc4ff;
+    background: var(--info-text);
   }
 </style>

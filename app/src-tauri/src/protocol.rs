@@ -142,19 +142,20 @@ pub fn handle(ctx: UriSchemeContext<'_, Wry>, req: Request<Vec<u8>>, responder: 
 }
 
 /// 동영상은 웹뷰가 조금씩 범위를 바꿔 가며 요청한다. 한 번에 최대 8MB씩 읽어 준다.
+/// 동영상·PDF만 준다: 다른 파일(설정·키 파일 등)은 화면이 읽을 일이 없으므로 막아 둔다 (만일을 위한 방어).
 fn file_range(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     const CHUNK: u64 = 8 << 20;
-    let Ok(mut f) = std::fs::File::open(path) else { return not_found() };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let mime = match std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
         Some("mp4" | "m4v") => "video/mp4",
         Some("mov") => "video/quicktime",
         Some("webm") => "video/webm",
         Some("mkv") => "video/x-matroska",
         Some("pdf") => "application/pdf",
-        _ => "application/octet-stream",
+        _ => return not_found(),
     };
+    let Ok(mut f) = std::fs::File::open(path) else { return not_found() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     // "bytes=시작-끝" (끝은 없을 수 있음)
     let (start, end) = range
         .and_then(|r| r.strip_prefix("bytes="))

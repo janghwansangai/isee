@@ -18,7 +18,11 @@ export interface Frame {
 }
 
 // 화면 크기 RGBA 한 장 ≈ 20MB. 비교 화면 9칸 + 뷰어 앞뒤 미리 불러오기를 담을 만큼.
-const KEEP = 14;
+// 컴퓨터 메모리에 맞춰 엔진이 정해 준다 (perf_plan: 메모리 적으면 10, 보통 14, 넉넉하면 22).
+let KEEP = 14;
+export function setFrameKeep(n: number) {
+  KEEP = Math.max(10, Math.min(40, Math.round(n)));
+}
 const cache = new Map<string, Frame>();
 const inflight = new Map<string, Promise<Frame | null>>();
 /** 지금 화면에 그려져 있는 것 (버리지 않음) */

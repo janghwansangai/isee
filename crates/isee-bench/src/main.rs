@@ -92,6 +92,7 @@ fn main() -> anyhow::Result<()> {
         ),
         Some("face-lab") => facelab::main(&args[2..]),
         Some("face-levels") => face_levels(Path::new(args.get(2).expect("faces.db 복사본"))),
+        Some("face-report") => face_report(Path::new(args.get(2).expect("faces.db 복사본"))),
         Some("face-turns") => face_turns(
             Path::new(args.get(2).expect("모델 폴더")),
             Path::new(args.get(3).expect("사진 폴더")),
@@ -986,6 +987,37 @@ fn group_bench(n: usize, persons: usize) -> anyhow::Result<()> {
 
 /// 사용자가 이름을 붙인 얼굴을 정답으로: 이름을 지우고 단계마다 다시 묶어
 /// 같은 사람끼리 얼마나 묶였는지(놓침), 다른 사람이 얼마나 섞였는지(틀림)를 센다.
+/// 인물 화면을 열 때 걸리는 시간: 모든 얼굴을 사람별로 묶기 (DB 읽기 · 묶기, 같은 것을 두 번)
+fn face_report(db: &Path) -> anyhow::Result<()> {
+    use isee_core::people::{FaceDb, Options, group, set_aside};
+    let db = FaceDb::open(Some(db))?;
+    let paths: Vec<String> = {
+        let mut v: Vec<String> = db.all_faces().into_iter().map(|f| f.path).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    for round in 1..=2 {
+        let t0 = Instant::now();
+        let faces = db.faces_of(&paths);
+        let people = db.people();
+        let apart = db.apart_pairs();
+        let t1 = Instant::now();
+        let mut r = group(faces, &people, &apart, 0, 0, &Options::default());
+        set_aside(&mut r, &db.excluded_people());
+        let t2 = Instant::now();
+        println!(
+            "{round}회: 사진 {}장 · 묶음 {}개 · 미분류 {}개 · DB 읽기 {:.0}ms · 묶기 {:.0}ms",
+            paths.len(),
+            r.groups.len(),
+            r.unsorted.len(),
+            (t1 - t0).as_secs_f64() * 1000.0,
+            (t2 - t1).as_secs_f64() * 1000.0
+        );
+    }
+    Ok(())
+}
+
 fn face_levels(db: &Path) -> anyhow::Result<()> {
     use isee_core::people::{Accuracy, FaceDb, FaceRow, Options, Profile, group};
     use std::collections::HashMap;

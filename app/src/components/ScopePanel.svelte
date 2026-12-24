@@ -85,7 +85,7 @@
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--panel);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 12px 40px var(--shadow);
     font-size: 13px;
   }
   .note {

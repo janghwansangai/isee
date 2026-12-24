@@ -23,7 +23,7 @@
   }
 </script>
 
-<div class="player" role="dialog" aria-label="동영상" tabindex="-1" oncontextmenu={(e) => e.preventDefault()}>
+<div class="player force-dark" role="dialog" aria-label="동영상" tabindex="-1" oncontextmenu={(e) => e.preventDefault()}>
   <div class="topbar">
     <span class="title">{entry.name}</span>
     {#if entry.cloud}<span class="dim">클라우드에서 내려받으며 재생합니다</span>{/if}

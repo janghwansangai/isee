@@ -45,6 +45,8 @@ enum UndoOp {
 }
 
 pub struct AppState {
+    /// 이 컴퓨터에 맞춘 작업 크기 (화면도 미리 불러올 장 수를 여기서 받는다)
+    pub plan: isee_core::sys::Plan,
     pub thumbs: ThumbService,
     pub viewer: ViewerService,
     /// 비슷한 사진 정리용 특징값 계산 (4단계)
@@ -795,9 +797,8 @@ async fn analysis_estimate(app: AppHandle, path: String, extra: Option<Vec<Strin
             0
         };
         // 한 장 시간(12MP 기준, 측정값에 여유) ÷ 일꾼 수 (분석은 코어 절반, 얼굴은 4분의 1)
-        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let sim_workers = (cores / 2).clamp(1, 6) as f64;
-        let face_workers = (cores / 4).clamp(1, 3) as f64;
+        let sim_workers = state.plan.analysis_workers as f64;
+        let face_workers = state.plan.face_workers as f64;
         Ok(AnalysisEstimate {
             total: reqs.len(),
             similar_todo,
@@ -1653,6 +1654,18 @@ struct AppInfo {
     error_log: Option<String>,
 }
 
+/// 이 컴퓨터에 맞춘 작업 크기 (화면: 준비해 둘 사진 수, 미리 불러올 앞뒤 사진)
+#[tauri::command]
+fn perf_plan(state: State<'_, AppState>) -> isee_core::sys::Plan {
+    state.plan.clone()
+}
+
+/// 이 컴퓨터에서 저장할 수 있는 형식 (크기·형식 바꾸기 창): 화면이 쓰는 값("jpeg" 등)
+#[tauri::command]
+fn convert_formats() -> Vec<convert::OutFormat> {
+    convert::available_formats()
+}
+
 #[tauri::command]
 fn app_info(app: AppHandle) -> AppInfo {
     let log = app.path().app_data_dir().ok().map(|d| d.join(ERROR_LOG)).filter(|p| p.exists());
@@ -1846,8 +1859,23 @@ struct OpenRequest {
 
 /// 화면 쪽에서 잰 시간을 로그로 남긴다 (속도 확인용).
 #[tauri::command]
-fn perf_log(label: String, ms: f64) {
+fn perf_log(app: AppHandle, label: String, ms: f64) {
     eprintln!("[isee] {label} {ms:.0}ms");
+    // 화면 오류는 오류 기록에도 남긴다 (오류 신고에 붙는 파일). 200KB를 넘으면 예전 것은 errors.old.log로.
+    if label.starts_with("화면 오류")
+        && let Ok(dir) = app.path().app_data_dir()
+    {
+        use std::io::Write;
+        let log = dir.join(ERROR_LOG);
+        if std::fs::metadata(&log).is_ok_and(|m| m.len() > 200 << 10) {
+            let _ = std::fs::rename(&log, dir.join("errors.old.log"));
+        }
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let line: String = label.chars().take(4000).collect();
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+            let _ = writeln!(f, "[{secs}] {line}");
+        }
+    }
 }
 
 /// 열려고 하는 파일·폴더를 화면에 알린다 (Finder의 "다음으로 열기", 더블클릭 등).
@@ -1923,20 +1951,30 @@ pub fn run() {
             }
             let settings_path = config_dir.join("settings.json");
             let settings = Settings::load(&settings_path);
-            let cache = ThumbCache::open(Some(&cache_dir.join("thumbs.db")), 20_000)?;
+            // 이 컴퓨터의 코어 수·메모리에 맞춘 작업 크기 (보통 컴퓨터는 예전과 같은 값)
+            let plan = isee_core::sys::Machine::detect().plan();
+            // DB가 망가져 있으면 옆으로 옮겨 두고 새로 만든다 (하나가 망가져도 앱은 켜지게). 옮긴 것은 오류 기록에 남긴다.
+            let reset_note = |what: &str, bad: Option<std::path::PathBuf>| {
+                if let Some(b) = bad {
+                    eprintln!("[isee] {what} 파일이 손상되어 새로 만들었습니다. 예전 파일: {}", b.display());
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_dir.join(ERROR_LOG)) {
+                        use std::io::Write;
+                        let _ = writeln!(f, "{what} 손상 → 새로 만듦 (예전 파일: {})", b.display());
+                    }
+                }
+            };
+            let (cache, bad) = isee_core::sys::open_db_or_reset(&cache_dir.join("thumbs.db"), |p| ThumbCache::open(Some(p), plan.thumb_mem))?;
+            reset_note("썸네일 캐시", bad);
             let undo_dir = cache_dir.join("undo");
             {
                 let d = undo_dir.clone();
                 std::thread::spawn(move || prune_undo_dir(&d));
             }
-            let cores = std::thread::available_parallelism().map_or(8, |n| n.get());
             let analysis_paused = Arc::new(AtomicBool::new(false));
             // 얼굴 분석: 모델은 설치했을 때만 읽는다. 사진 넘기는 동안에는 멈춘다.
-            let faces = FaceService::new(
-                Arc::new(FaceDb::open(Some(&data_dir.join("faces.db")))?),
-                analysis_paused.clone(),
-                (cores / 4).clamp(1, 3),
-            );
+            let (face_db, bad) = isee_core::sys::open_db_or_reset(&data_dir.join("faces.db"), |p| FaceDb::open(Some(p)))?;
+            reset_note("얼굴 데이터", bad);
+            let faces = FaceService::new(Arc::new(face_db), analysis_paused.clone(), plan.face_workers);
             // 0.1.5까지 경로 꼴(NFC/NFD)만 달라 두 벌로 저장된 얼굴을 한 번 합친다.
             // 사진 파일 정보를 읽어야 해서 켜는 시간을 늦추지 않게 따로 돌린다 (한 번 하면 다음부터는 바로 끝남).
             {
@@ -1960,11 +1998,9 @@ pub fn run() {
                 }));
             }
             // 분석은 코어 절반만 써서, 분석 중에도 썸네일·화면 이동이 느려지지 않게 한다
-            let analysis = AnalysisService::new(
-                FeatureStore::open(Some(&cache_dir.join("analysis.db")))?,
-                analysis_paused.clone(),
-                (cores / 2).clamp(1, 6),
-            );
+            let (features, bad) = isee_core::sys::open_db_or_reset(&cache_dir.join("analysis.db"), |p| FeatureStore::open(Some(p)))?;
+            reset_note("비슷한 사진 분석 기록", bad);
+            let analysis = AnalysisService::new(features, analysis_paused.clone(), plan.analysis_workers);
             {
                 // 진행 알림은 0.1초에 한 번 (마지막은 꼭)
                 let handle = handle.clone();
@@ -1979,7 +2015,9 @@ pub fn run() {
                 }));
             }
             // 클라우드 사진 내려받기: 사용자가 고른 때만, 2장씩 (클라우드 앱과 인터넷에 무리가 가지 않게)
-            let cloud = cloud::Fetcher::new(cloud::Fetched::open(Some(&data_dir.join("downloads.db")))?, 2);
+            let (fetched, bad) = isee_core::sys::open_db_or_reset(&data_dir.join("downloads.db"), |p| cloud::Fetched::open(Some(p)))?;
+            reset_note("클라우드 내려받기 기록", bad);
+            let cloud = cloud::Fetcher::new(fetched, 2);
             {
                 let handle = handle.clone();
                 cloud.set_progress(Arc::new(move |p| {
@@ -1996,10 +2034,12 @@ pub fn run() {
                 .take()
                 .or_else(|| std::env::args().nth(1).filter(|a| !a.starts_with('-')).map(listing::nfc_string));
             let state_prefill = settings.bg_prefill;
+            let (marks, bad) = isee_core::sys::open_db_or_reset(&data_dir.join("marks.db"), |p| Marks::open(Some(p)))?;
+            reset_note("남김·버림·별점 기록", bad);
             app.manage(AppState {
-                thumbs: ThumbService::new(cache, isee_core::THUMB_PX, cores.saturating_sub(2).max(2)),
-                // 비교 화면은 최대 9장을 한꺼번에 요청하므로 4개로 동시에 준비하고 12장을 남겨 둔다
-                viewer: ViewerService::new(4, 12),
+                thumbs: ThumbService::new(cache, isee_core::THUMB_PX, plan.thumb_workers),
+                // 비교 화면은 최대 9장을 한꺼번에 요청한다. 보통 컴퓨터는 4개로 동시에 준비하고 12장을 남겨 둔다
+                viewer: ViewerService::new(plan.viewer_workers, plan.viewer_keep),
                 analysis,
                 analysis_paused,
                 viewer_active: AtomicBool::new(false),
@@ -2013,7 +2053,8 @@ pub fn run() {
                 models_dir: data_dir.join("models"),
                 face_crops,
                 report_lock: Mutex::new(()),
-                marks: Marks::open(Some(&data_dir.join("marks.db")))?,
+                marks,
+                plan: plan.clone(),
                 settings: Mutex::new(settings),
                 settings_path,
                 checks: Mutex::new(checks),
@@ -2092,6 +2133,8 @@ pub fn run() {
             print::print_pages,
             open_bug_report,
             app_info,
+            convert_formats,
+            perf_plan,
             faces_report,
             faces_name,
             faces_reject,
