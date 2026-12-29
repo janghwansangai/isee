@@ -574,6 +574,21 @@ mod tests {
         assert_eq!(rels, ["위치 없음/2024-05", "위치 없음/2024-06", "제주 서귀포시/2024-05"]);
     }
 
+    /// 월별 정리 (화면의 "월별 정리"가 쓰는 규칙): 찍은 달마다 한 폴더, 달이 바뀌는 밤에도 정확히, 해를 넘겨도 순서대로
+    #[test]
+    fn month_folders() {
+        let jeju = Some((33.2489, 126.4106));
+        let items = vec![
+            item("a.jpg", at(2024, 1, 31, 23), jeju),
+            item("b.jpg", at(2024, 2, 1, 0) + 60, None),
+            item("c.jpg", at(2023, 12, 25, 12), None),
+            item("d.jpg", at(2024, 1, 2, 8), None),
+        ];
+        let p = plan(&items, &Options { pattern: "{년}-{월}".into(), guess_place: false, ..Default::default() });
+        let got: Vec<(&str, usize)> = p.folders.iter().map(|f| (f.rel.as_str(), f.items.len())).collect();
+        assert_eq!(got, [("2023-12", 1), ("2024-01", 2), ("2024-02", 1)]);
+    }
+
     #[test]
     fn events() {
         let osaka = Some((34.6873, 135.5262));

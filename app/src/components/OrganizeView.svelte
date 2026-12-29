@@ -22,10 +22,18 @@
   // 화면을 연 폴더와 고른 항목 (그사이 다른 폴더로 가도 이 기준)
   const folder = store.organize!.folder;
   const picked = store.organize!.paths;
+  /** 월별 정리: 찍은 달마다 "2024-05" 폴더. 규칙을 고르지 않고, 날짜·장소별 정리의 설정은 건드리지 않는다. */
+  const month = store.organize!.month ?? false;
+  const MONTH_PATTERN = "{년}-{월}";
+  const TITLE = month ? "월별 정리" : "날짜·장소별 정리";
   let onlyPicked = $state(picked.length > 0);
   let recursive = $state(false);
-  let opts = $state<OrganizeOptions>($state.snapshot(store.settings.organize));
-  let copy = $state(store.settings.organize_copy);
+  let opts = $state<OrganizeOptions>(
+    month
+      ? { ...$state.snapshot(store.settings.organize), pattern: MONTH_PATTERN, guess_place: false }
+      : $state.snapshot(store.settings.organize),
+  );
+  let copy = $state(month ? store.settings.month_copy : store.settings.organize_copy);
   let root = $state(folder);
 
   let scan = $state<{ photos: number; videos: number; ms: number } | null>(null);
@@ -107,7 +115,7 @@
   let planTimer = 0;
   async function refreshPlan() {
     try {
-      plan = await api.organizePlan($state.snapshot(opts));
+      plan = await api.organizePlan($state.snapshot(opts), !month);
     } catch (e) {
       store.showToast(`정리 계획을 만들지 못했습니다: ${e}`, { error: true });
     }
@@ -185,7 +193,7 @@
         [...skip],
         copy,
       );
-      store.setSettings({ organize_copy: copy });
+      store.setSettings(month ? { month_copy: copy } : { organize_copy: copy });
       const verb = copy ? "복사" : "정리";
       let msg = `${r.files.toLocaleString()}개를 ${verb}했습니다 · 새 폴더 ${r.folders}개 · ${(r.ms / 1000).toFixed(1)}초`;
       if (r.unchanged) msg += ` · 이미 제자리 ${r.unchanged}장`;
@@ -225,9 +233,9 @@
   let all = $derived(plan ? plan.folders.flatMap((f) => f.items) : []);
 </script>
 
-<div class="organize" role="dialog" aria-label="날짜·장소별 정리" tabindex="-1" oncontextmenu={(e) => e.preventDefault()}>
+<div class="organize" role="dialog" aria-label={TITLE} tabindex="-1" oncontextmenu={(e) => e.preventDefault()}>
   <div class="topbar">
-    <span class="title">날짜·장소별 정리</span>
+    <span class="title">{TITLE}</span>
     <span class="dim">{baseName(folder)}</span>
     {#if progress && !running}
       <span class="progress">
@@ -256,60 +264,72 @@
         <p class="note">사진과 동영상을 정리합니다. RAW+JPEG, 라이브 포토(HEIC+MOV), .xmp·.aae는 함께 옮깁니다.</p>
       </section>
 
-      <section>
-        <h3>기준</h3>
-        <div class="seg" role="group" aria-label="기준">
-          {#each BASES as b (b.v)}
-            <button class:on={basis === b.v} title={b.hint} onclick={() => setBasis(b.v)}>{b.t}</button>
-          {/each}
-        </div>
-      </section>
-
-      <section>
-        <h3>폴더 이름 규칙</h3>
-        <div class="presets">
-          {#each PRESETS[basis] as p (p.pattern)}
-            <label class="preset" class:on={opts.pattern === p.pattern}>
-              <input type="radio" name="pattern" value={p.pattern} bind:group={opts.pattern} />
-              <span class="ex">{example(p.pattern)}</span>
-              <span class="lbl">{p.label}</span>
-            </label>
-          {/each}
-        </div>
-        <label class="custom">
-          직접 입력
-          <input type="text" bind:value={opts.pattern} spellcheck="false" />
-        </label>
-        <p class="note">{"{년} {월} {일} {장소} {기간}"} · "/"로 하위 폴더</p>
-      </section>
-
-      {#if usesPlace}
+      {#if month}
         <section>
-          <h3>장소 단위</h3>
-          <div class="seg" role="group" aria-label="장소 단위">
-            {#each LEVELS as l (l.v)}
-              <button class:on={opts.level === l.v} title={l.ex} onclick={() => (opts.level = l.v)}>{l.t}</button>
+          <h3>폴더</h3>
+          <p class="month-ex">
+            <Icon name="dir" size={15} /> 2024-05 <Icon name="dir" size={15} /> 2024-06 <span class="dim">…</span>
+          </p>
+          <p class="note">
+            사진을 찍은 달마다 폴더를 하나씩 만들어 넣습니다. 촬영 날짜가 없는 사진은 파일 이름 속 날짜, 그것도 없으면 파일을 고친 날로 정하고 오른쪽에 따로 알려 줍니다.
+          </p>
+        </section>
+      {:else}
+        <section>
+          <h3>기준</h3>
+          <div class="seg" role="group" aria-label="기준">
+            {#each BASES as b (b.v)}
+              <button class:on={basis === b.v} title={b.hint} onclick={() => setBasis(b.v)}>{b.t}</button>
             {/each}
           </div>
-          <label class="check">
-            <input type="checkbox" bind:checked={opts.guess_place} />
-            위치 없는 사진은 30분 안에 찍은 앞뒤 사진의 위치로
-          </label>
-          <p class="note">지명은 앱에 들어 있는 데이터로 찾습니다. 위치가 인터넷으로 나가지 않습니다.</p>
         </section>
-      {/if}
 
-      {#if usesEvent}
         <section>
-          <h3>이벤트 나누기</h3>
-          <label class="row">
-            촬영 간격이
-            <select bind:value={opts.event_hours}>
-              {#each [2, 4, 6, 12, 24, 48] as h (h)}<option value={h}>{h}시간</option>{/each}
-            </select>
-            넘으면 새 폴더
+          <h3>폴더 이름 규칙</h3>
+          <div class="presets">
+            {#each PRESETS[basis] as p (p.pattern)}
+              <label class="preset" class:on={opts.pattern === p.pattern}>
+                <input type="radio" name="pattern" value={p.pattern} bind:group={opts.pattern} />
+                <span class="ex">{example(p.pattern)}</span>
+                <span class="lbl">{p.label}</span>
+              </label>
+            {/each}
+          </div>
+          <label class="custom">
+            직접 입력
+            <input type="text" bind:value={opts.pattern} spellcheck="false" />
           </label>
+          <p class="note">{"{년} {월} {일} {장소} {기간}"} · "/"로 하위 폴더</p>
         </section>
+
+        {#if usesPlace}
+          <section>
+            <h3>장소 단위</h3>
+            <div class="seg" role="group" aria-label="장소 단위">
+              {#each LEVELS as l (l.v)}
+                <button class:on={opts.level === l.v} title={l.ex} onclick={() => (opts.level = l.v)}>{l.t}</button>
+              {/each}
+            </div>
+            <label class="check">
+              <input type="checkbox" bind:checked={opts.guess_place} />
+              위치 없는 사진은 30분 안에 찍은 앞뒤 사진의 위치로
+            </label>
+            <p class="note">지명은 앱에 들어 있는 데이터로 찾습니다. 위치가 인터넷으로 나가지 않습니다.</p>
+          </section>
+        {/if}
+
+        {#if usesEvent}
+          <section>
+            <h3>이벤트 나누기</h3>
+            <label class="row">
+              촬영 간격이
+              <select bind:value={opts.event_hours}>
+                {#each [2, 4, 6, 12, 24, 48] as h (h)}<option value={h}>{h}시간</option>{/each}
+              </select>
+              넘으면 새 폴더
+            </label>
+          </section>
+        {/if}
       {/if}
 
       <section>
@@ -328,7 +348,7 @@
 
     <div class="preview">
       {#if !plan}
-        <p class="empty">{progress ? "사진의 촬영 날짜와 위치를 읽고 있습니다…" : "정리할 사진이 없습니다."}</p>
+        <p class="empty">{progress ? (month ? "사진의 촬영 날짜를 읽고 있습니다…" : "사진의 촬영 날짜와 위치를 읽고 있습니다…") : "정리할 사진이 없습니다."}</p>
       {:else}
         <div class="summary">
           <b>폴더 {included.length}개</b> · {fileCount.toLocaleString()}장 · {fmtSize(byteCount)}
@@ -496,6 +516,14 @@
   .seg button.on {
     background: var(--accent-soft);
     color: var(--text);
+  }
+  .month-ex {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
   .presets {
     display: flex;

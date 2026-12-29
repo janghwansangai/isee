@@ -94,6 +94,8 @@ export interface Settings {
   similar: SimilarOptions;
   organize: OrganizeOptions;
   organize_copy: boolean;
+  /** 월별 정리할 때 복사 (날짜·장소별 정리와 따로 기억) */
+  month_copy: boolean;
   /** 인물: 같은 사람으로 묶는 엄격함 */
   face_accuracy: "low" | "normal" | "high";
   /** 인물: 옆모습 묶기 (all 모두 · half 많이 돌린 얼굴 빼기 · front 정면만) */
@@ -467,7 +469,8 @@ export const api = {
     invoke<SimilarReport>("similar_report", { path: sc.path, options, extra: sc.extra, recursive: sc.recursive }),
   organizeScan: (paths: string[], folder: string, recursive: boolean) =>
     invoke<{ photos: number; videos: number; ms: number }>("organize_scan", { paths, folder, recursive }),
-  organizePlan: (options: OrganizeOptions) => invoke<OrganizePlan>("organize_plan", { options }),
+  /** remember=false(월별 정리)면 날짜·장소별 정리의 규칙을 바꾸지 않는다 */
+  organizePlan: (options: OrganizeOptions, remember = true) => invoke<OrganizePlan>("organize_plan", { options, remember }),
   organizeApply: (
     root: string,
     options: OrganizeOptions,

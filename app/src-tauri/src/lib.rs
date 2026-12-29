@@ -1039,11 +1039,12 @@ async fn organize_scan(
 }
 
 /// 규칙대로 어느 폴더에 몇 장이 갈지 (파일은 건드리지 않음). 고른 규칙은 설정에 기억한다.
+/// remember=false(월별 정리)면 날짜·장소별 정리에서 고른 규칙을 바꾸지 않는다.
 #[tauri::command]
-async fn organize_plan(app: AppHandle, options: organize::Options) -> CmdResult<organize::Plan> {
+async fn organize_plan(app: AppHandle, options: organize::Options, remember: Option<bool>) -> CmdResult<organize::Plan> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        {
+        if remember != Some(false) {
             let mut s = state.settings.lock();
             if s.organize != options {
                 s.organize = options.clone();

@@ -112,6 +112,7 @@
           { icon: "similar", title: "비슷한 사진", desc: "연속으로 찍은 사진에서 가장 잘 나온 한 장 추천", key: `${M}${S}S`, act: act("similar") },
           { icon: "person", title: "인물", desc: "얼굴로 학생별 모아 보기 · 인물별 폴더로 복사", key: `${M}${S}P`, act: act("people") },
           { icon: "calendar", title: "날짜·장소별 정리", desc: "찍은 날과 장소로 폴더를 만들어 옮기기", key: `${M}${S}D`, act: act("organize") },
+          { icon: "month", title: "월별 정리", desc: "찍은 달마다 폴더(2024-05)를 만들어 옮기기", key: `${M}${S}M`, act: act("organize_month") },
           {
             icon: "rename",
             title: "이름 한꺼번에 바꾸기",

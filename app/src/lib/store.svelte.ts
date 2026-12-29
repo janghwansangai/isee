@@ -58,6 +58,7 @@ const DEFAULT_SETTINGS: Settings = {
   similar: { level: 3, keep: 1, rules: ["sharp", "exposure", "noise", "resolution", "newest"] },
   organize: { pattern: "{년}/{년}-{월}", level: "city", guess_place: true, event_hours: 6 },
   organize_copy: false,
+  month_copy: false,
   face_accuracy: "normal",
   face_profile: "all",
   theme: "dark",
@@ -117,7 +118,8 @@ class Store {
   /** 인쇄 화면: 인쇄할 사진 */
   print = $state<Entry[] | null>(null);
   /** 날짜·장소별 정리 화면: 고른 항목 (비어 있으면 폴더 전체) */
-  organize = $state<{ folder: string; paths: string[] } | null>(null);
+  /** month: 월별 정리 (찍은 달마다 "2024-05" 폴더, 규칙을 고르지 않음) */
+  organize = $state<{ folder: string; paths: string[]; month?: boolean } | null>(null);
   /** 변환·붙여넣기 진행 상황 (끝난 수 / 전체). bytes: [복사한 바이트, 전체], cancel: 멈춤 단추를 보인다 */
   progress = $state<{ done: number; total: number; label: string; bytes?: [number, number]; cancel?: boolean } | null>(null);
   /** ⌘C·⌘X로 담은 파일 (잘라낸 것은 붙여넣을 때까지 흐리게 보인다) */
@@ -777,8 +779,8 @@ class Store {
     this.editor = { path: e.path, entry: e };
   }
 
-  /** 날짜·장소별 정리: 2개 이상 골랐으면 그것만, 아니면 지금 폴더 전체 */
-  openOrganize() {
+  /** 날짜·장소별 정리 (month면 월별 정리): 2개 이상 골랐으면 그것만, 아니면 지금 폴더 전체 */
+  openOrganize(month = false) {
     if (!this.path) return;
     const sel = this.selectedPaths();
     this.viewer = -1;
@@ -786,7 +788,7 @@ class Store {
     this.similar = false;
     // 하위 폴더·다른 폴더를 함께 보고 있으면 보이는 사진·동영상 전부가 대상
     const all = this.singleFolder ? [] : this.entries.filter((e) => e.kind === "image" || e.kind === "video").map((e) => e.path);
-    this.organize = { folder: this.path, paths: sel.length >= 2 ? sel : all };
+    this.organize = { folder: this.path, paths: sel.length >= 2 ? sel : all, month };
   }
 
   /** 비슷한 사진 정리 화면 (지금 폴더) */

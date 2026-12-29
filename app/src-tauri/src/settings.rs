@@ -64,6 +64,8 @@ pub struct Settings {
     pub organize: isee_core::organize::Options,
     /// 정리할 때 복사 (기본은 이동)
     pub organize_copy: bool,
+    /// 월별 정리할 때 복사 (기본은 이동, 날짜·장소별 정리와 따로 기억)
+    pub month_copy: bool,
     /// 폴더를 열면 전체 썸네일을 미리 만든다 (끄면 화면에 보이는 것만)
     pub bg_prefill: bool,
     /// 인물: 같은 사람으로 묶는 엄격함 ("low" | "normal" | "high")
@@ -98,6 +100,7 @@ impl Default for Settings {
             similar: Default::default(),
             organize: Default::default(),
             organize_copy: false,
+            month_copy: false,
             bg_prefill: true,
             face_accuracy: Default::default(),
             face_profile: Default::default(),

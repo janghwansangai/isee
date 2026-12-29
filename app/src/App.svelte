@@ -189,7 +189,7 @@
     if (store.compare) return "비교";
     if (store.viewer >= 0) return "크게 보기";
     if (store.similar) return "비슷한 사진";
-    if (store.organize) return "날짜·장소 정리";
+    if (store.organize) return store.organize.month ? "월별 정리" : "날짜·장소 정리";
     if (store.people) return "인물";
     return store.settings.view_mode === "list" ? "사진 목록(목록 보기)" : "사진 목록";
   }
@@ -278,6 +278,8 @@
         return store.openSimilar();
       case "organize":
         return store.openOrganize();
+      case "organize_month":
+        return store.openOrganize(true);
       case "edit":
         return store.openEditor();
       case "people":
@@ -629,6 +631,8 @@
         return store.openCompare();
       case "organize":
         return store.openOrganize();
+      case "organize_month":
+        return store.openOrganize(true);
       case "edit":
         return store.openEditor();
       case "flag":
@@ -863,7 +867,7 @@
 {/if}
 
 {#if store.organize}
-  <Safe name="날짜·장소 정리" overlay onclose={() => (store.organize = null)}><OrganizeView bind:this={organizeView} /></Safe>
+  <Safe name={store.organize.month ? "월별 정리" : "날짜·장소 정리"} overlay onclose={() => (store.organize = null)}><OrganizeView bind:this={organizeView} /></Safe>
 {/if}
 
 {#if store.print}
