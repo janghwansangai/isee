@@ -94,8 +94,6 @@ export interface Settings {
   similar: SimilarOptions;
   organize: OrganizeOptions;
   organize_copy: boolean;
-  /** 월별 정리할 때 복사 (날짜·장소별 정리와 따로 기억) */
-  month_copy: boolean;
   /** 인물: 같은 사람으로 묶는 엄격함 */
   face_accuracy: "low" | "normal" | "high";
   /** 인물: 옆모습 묶기 (all 모두 · half 많이 돌린 얼굴 빼기 · front 정면만) */
@@ -440,6 +438,8 @@ export const api = {
     invoke<string>("create_folder", { parent, name }),
   undo: () => invoke<{ message: string } | null>("undo"),
   reveal: (path: string) => invoke("reveal", { path }),
+  /** 휴지통 열기 (맥: 방금 보낸 파일을 골라 둔 채로) */
+  showTrash: () => invoke("show_trash"),
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (patch: Partial<Settings>) => invoke<Settings>("update_settings", { patch }),
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
@@ -448,6 +448,8 @@ export const api = {
   stats: () => invoke<Stats>("stats"),
   perfLog: (label: string, ms: number) => invoke("perf_log", { label, ms }),
   contextMenu: (images: number, total: number) => invoke("context_menu", { images, total }),
+  /** 폴더 우클릭 메뉴: tree = 왼쪽 폴더 목록 (fixed면 이름 바꾸기·지우기 막음), 아니면 사진 목록 빈 곳 */
+  folderMenu: (tree: boolean, fixed: boolean, path?: string) => invoke("folder_menu", { tree, fixed, path: path ?? null }),
   setMarks: (paths: string[], flag?: number, rating?: number) =>
     invoke<Record<string, Mark>>("set_marks", { paths, flag: flag ?? null, rating: rating ?? null }),
   convert: (paths: string[], spec: ConvertSpec) => invoke<ConvertReport>("convert", { paths, spec }),
@@ -469,8 +471,7 @@ export const api = {
     invoke<SimilarReport>("similar_report", { path: sc.path, options, extra: sc.extra, recursive: sc.recursive }),
   organizeScan: (paths: string[], folder: string, recursive: boolean) =>
     invoke<{ photos: number; videos: number; ms: number }>("organize_scan", { paths, folder, recursive }),
-  /** remember=false(월별 정리)면 날짜·장소별 정리의 규칙을 바꾸지 않는다 */
-  organizePlan: (options: OrganizeOptions, remember = true) => invoke<OrganizePlan>("organize_plan", { options, remember }),
+  organizePlan: (options: OrganizeOptions) => invoke<OrganizePlan>("organize_plan", { options }),
   organizeApply: (
     root: string,
     options: OrganizeOptions,
@@ -536,6 +537,12 @@ export function parentOf(p: string): string | null {
   if (i <= 0) return p.startsWith("/") && p.length > 1 ? "/" : null;
   const parent = p.slice(0, i);
   return /^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent;
+}
+
+/** p가 dir 안(하위 포함)에 있는지 */
+export function isInside(dir: string, p: string): boolean {
+  const sep = dir.includes("\\") ? "\\" : "/";
+  return p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 }
 
 export function fmtSize(n: number): string {

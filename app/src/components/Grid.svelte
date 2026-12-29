@@ -16,12 +16,15 @@
     cols = $bindable(1),
     onOpen,
     onContext,
+    onBlank,
     onDragStart,
     extraBottom = 0,
   }: {
     cols?: number;
     onOpen: (i: number) => void;
     onContext: (i: number, e: MouseEvent) => void;
+    /** 빈 곳 우클릭 (새 폴더 · 붙여넣기) */
+    onBlank?: () => void;
     onDragStart: (e: PointerEvent) => void;
     /** 아래에 떠 있는 작업 막대만큼 더 내려 볼 수 있게 (마지막 줄이 가려지지 않게) */
     extraBottom?: number;
@@ -243,7 +246,10 @@
   function onContextMenu(e: MouseEvent) {
     e.preventDefault();
     const i = indexAt(e);
-    if (i < 0) return;
+    if (i < 0) {
+      onBlank?.();
+      return;
+    }
     if (!store.selected.has(i)) store.selectOnly(i);
     onContext(i, e);
   }

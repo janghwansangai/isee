@@ -19,7 +19,10 @@
   let acts = $derived.by((): Act[] => {
     const out: Act[] = [];
     const a = (id: string, label: string, icon: string, tone: string, tip: string, run = () => onAction(id)) => out.push({ id, label, icon, tone, tip, run });
-    if (images >= 2) a("compare", "비교", "compare", "pick", `고른 사진을 크게 나란히 비교 (C)`);
+    // 빠른 고르기 중에 한 장만 골랐으면 남김(P) 표시한 사진끼리 비교
+    const cmp = store.compareTargets();
+    if (cmp.paths.length >= 2)
+      a("compare", cmp.picked ? "남김 비교" : "비교", "compare", "pick", cmp.picked ? `남김 표시한 ${Math.min(cmp.paths.length, 9)}장을 크게 나란히 비교 (C)` : `고른 사진을 크게 나란히 비교 (C)`);
     if (images) {
       a("edit", "편집", "adjust", "make", "편집 (E)");
       a("ctx:turn:cw90", "돌리기", "rotate", "make", "시계 방향 90° (R · 반대로 Shift+R)");

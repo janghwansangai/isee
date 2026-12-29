@@ -241,7 +241,7 @@
     const keep = [...kept];
     const r = await api.trash(others);
     store.compare = null;
-    store.showToast(`${r.ok.length}장을 휴지통으로 보내고 ${keep.length}장을 남겼습니다`, { undo: true, error: r.failed.length > 0 });
+    store.showToast(`${r.ok.length}장을 휴지통으로 보내고 ${keep.length}장을 남겼습니다`, { undo: true, error: r.failed.length > 0, trash: r.ok.length > 0 });
     await store.reload();
     store.selected.clear();
     store.entries.forEach((e, i) => keep.includes(e.path) && store.selected.add(i));

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, type DirNode } from "../lib/api";
   import { store } from "../lib/store.svelte";
   import Icon from "./Icon.svelte";
@@ -47,6 +48,32 @@
     }
   });
 
+  // 폴더를 만들거나 지우거나 옮기면(treeTick) 펼친 폴더는 하위 폴더를 다시 읽고, 접힌 폴더는 다음에 펼칠 때 읽는다
+  let seenTick = store.treeTick;
+  $effect(() => {
+    const tick = store.treeTick;
+    if (tick === seenTick) return;
+    seenTick = tick;
+    untrack(() => {
+      if (store.treeReveal === path) expanded = true;
+      if (!expanded) {
+        children = null;
+        return;
+      }
+      api.subdirs(path).then((c) => (children = c), () => (children = []));
+    });
+  });
+
+  /** 우클릭: 이 폴더 안에 새 폴더 · 이름 바꾸기 · 휴지통으로 (맨 위 항목은 만들기만) */
+  function onContext(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    store.treeTarget = path;
+    const show = () => api.folderMenu(true, depth === 0, path);
+    if (store.requestMenu) store.requestMenu(show);
+    else show();
+  }
+
   function isAncestor(a: string, b: string) {
     const sep = a.includes("\\") ? "\\" : "/";
     const base = a.endsWith(sep) ? a : a + sep;
@@ -62,6 +89,7 @@
   data-drop-path={path}
   onclick={() => store.open(path)}
   onkeydown={(e) => e.key === "Enter" && store.open(path)}
+  oncontextmenu={onContext}
   role="treeitem"
   aria-selected={store.path === path}
   aria-expanded={hasChildren ? expanded : undefined}

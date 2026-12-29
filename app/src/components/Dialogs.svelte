@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { store } from "../lib/store.svelte";
-  import { api, baseName } from "../lib/api";
+  import { api, baseName, isInside } from "../lib/api";
   import ConvertValueDialog from "./ConvertValueDialog.svelte";
   import WatermarkDialog from "./WatermarkDialog.svelte";
   import BatchRenameDialog from "./BatchRenameDialog.svelte";
@@ -31,12 +31,20 @@
       if (d.type === "rename") {
         if (value && value !== d.name) {
           const to = await api.rename(d.path, value);
-          await store.open(store.path, { push: false, selectPath: to, keepScroll: true });
+          // 보고 있던 폴더(또는 그 상위)의 이름을 바꿨으면 바뀐 경로로 다시 연다 (왼쪽 폴더 목록에서)
+          const cur = store.path;
+          const inside = cur === d.path || isInside(d.path, cur);
+          await store.open(inside ? to + cur.slice(d.path.length) : cur, { push: false, selectPath: inside ? undefined : to, keepScroll: !inside });
+          store.treeTick++;
           store.showToast("이름을 바꿨습니다", { undo: true });
         }
       } else if (d.type === "newFolder") {
-        const p = await api.createFolder(store.path, value || "새 폴더");
-        await store.open(store.path, { push: false, selectPath: p });
+        const parent = d.parent ?? store.path;
+        const p = await api.createFolder(parent, value || "새 폴더");
+        store.treeReveal = parent;
+        store.treeTick++;
+        if (parent === store.path) await store.open(store.path, { push: false, selectPath: p });
+        else store.showToast(`'${baseName(parent)}' 안에 '${baseName(p)}' 폴더를 만들었습니다`, { undo: true });
       }
       store.dialog = null;
     } catch (e) {
@@ -92,7 +100,7 @@
           <button class="btn primary" onclick={submit} disabled={busy}>바꾸기</button>
         </div>
       {:else if store.dialog.type === "newFolder"}
-        <h3>새 폴더</h3>
+        <h3>새 폴더 <span class="where">· '{baseName(store.dialog.parent ?? store.path)}' 안에</span></h3>
         <input type="text" bind:this={input} bind:value spellcheck="false" />
         <div class="actions">
           <button class="btn" onclick={() => (store.dialog = null)}>취소</button>
@@ -152,6 +160,10 @@
   .dialog :global(h3) {
     margin: 0 0 12px;
     font-size: 14px;
+  }
+  .where {
+    font-weight: normal;
+    color: var(--text-dim);
   }
   .dialog :global(.desc) {
     margin: -4px 0 12px;

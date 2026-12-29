@@ -42,6 +42,8 @@
     return n;
   });
   let counts = $derived(store.cullCounts());
+  /** 비교할 사진: 고른 사진, 빠른 고르기 중이면 남김 표시한 사진 */
+  let cmp = $derived(store.compareTargets());
 
   const set = (patch: Partial<Settings>) => store.setSettings(patch);
   const act = (id: string) => () => onAction(id);
@@ -61,9 +63,14 @@
       {
         icon: "compare",
         title: "나란히 비교",
-        desc: selImages >= 2 ? `고른 ${Math.min(selImages, 9)}장을 크게 맞대어 보기` : "사진을 2~9장 고른 뒤 누르세요",
+        desc:
+          cmp.paths.length >= 2
+            ? `${cmp.picked ? "남김" : "고른"} ${Math.min(cmp.paths.length, 9)}장을 크게 맞대어 보기`
+            : s.culling
+              ? "P로 남김 표시하거나 사진을 2~9장 고른 뒤 누르세요"
+              : "사진을 2~9장 고른 뒤 누르세요",
         key: "C",
-        disabled: selImages < 2,
+        disabled: cmp.paths.length < 2,
         act: act("compare"),
       },
     ];
@@ -111,8 +118,7 @@
         items: [
           { icon: "similar", title: "비슷한 사진", desc: "연속으로 찍은 사진에서 가장 잘 나온 한 장 추천", key: `${M}${S}S`, act: act("similar") },
           { icon: "person", title: "인물", desc: "얼굴로 학생별 모아 보기 · 인물별 폴더로 복사", key: `${M}${S}P`, act: act("people") },
-          { icon: "calendar", title: "날짜·장소별 정리", desc: "찍은 날과 장소로 폴더를 만들어 옮기기", key: `${M}${S}D`, act: act("organize") },
-          { icon: "month", title: "월별 정리", desc: "찍은 달마다 폴더(2024-05)를 만들어 옮기기", key: `${M}${S}M`, act: act("organize_month") },
+          { icon: "calendar", title: "날짜·장소별 정리", desc: "찍은 날·달(월별)·장소로 폴더를 만들어 옮기기", key: `${M}${S}D`, act: act("organize") },
           {
             icon: "rename",
             title: "이름 한꺼번에 바꾸기",

@@ -103,6 +103,7 @@ pub fn build(app: &AppHandle, s: &Settings) -> tauri::Result<(Menu<Wry>, Checks)
     let reveal = MenuItem::with_id(app, "reveal", REVEAL_LABEL, true, None::<&str>)?;
     let rename = MenuItem::with_id(app, "rename", "이름 바꾸기", true, None::<&str>)?;
     let trash = MenuItem::with_id(app, "trash", "휴지통으로 이동", true, None::<&str>)?;
+    let show_trash = MenuItem::with_id(app, "open_trash", "휴지통 열기 (지운 파일 보기)", true, None::<&str>)?;
     let print = MenuItem::with_id(app, "print", "인쇄…", true, mac_accel("CmdOrCtrl+P"))?;
     let (sep1, sep2) = (sep()?, sep()?);
     let close = PredefinedMenuItem::close_window(app, Some("창 닫기"))?;
@@ -110,7 +111,7 @@ pub fn build(app: &AppHandle, s: &Settings) -> tauri::Result<(Menu<Wry>, Checks)
         app,
         "파일",
         true,
-        &[&open_folder, &add_folders, &new_folder, &sep1, &reveal, &rename, &trash, &sep2, &print, &sep()?, &close],
+        &[&open_folder, &add_folders, &new_folder, &sep1, &reveal, &rename, &trash, &show_trash, &sep2, &print, &sep()?, &close],
     )?;
     // 복사·오려두기·붙여넣기: 고른 파일을 탐색기처럼 다른 폴더로 (글자 칸에서는 보통 글자 편집)
     // 맥: 메뉴가 ⌘C·⌘X·⌘V를 받아 화면에 알리고, 글자 칸이면 화면이 웹뷰에 원래 동작을 돌려준다 (clip::native_edit).
@@ -162,7 +163,6 @@ pub fn build(app: &AppHandle, s: &Settings) -> tauri::Result<(Menu<Wry>, Checks)
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "similar", "비슷한 사진 정리…", true, Some("CmdOrCtrl+Shift+S"))?,
             &MenuItem::with_id(app, "organize", "날짜·장소별 정리…", true, Some("CmdOrCtrl+Shift+D"))?,
-            &MenuItem::with_id(app, "organize_month", "월별 정리…", true, Some("CmdOrCtrl+Shift+M"))?,
             &MenuItem::with_id(app, "people", "인물…", true, Some("CmdOrCtrl+Shift+P"))?,
             &MenuItem::with_id(app, "analyze_ahead", "분석 미리 해 두기 (비슷한 사진·인물)", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
@@ -252,6 +252,35 @@ fn format_id(f: OutFormat) -> String {
 
 /// 사진 우클릭 메뉴 (알씨 방식: 회전·크기·형식·용량·화질을 바로 저장).
 /// images: 고른 것 중 사진 수, total: 전체 수, can_paste: 붙여넣을 파일이 있음.
+/// 폴더 우클릭 메뉴. tree: 왼쪽 폴더 목록의 폴더 (fixed면 홈·드라이브 같은 맨 위 항목이라 이름 바꾸기·지우기를 뺀다),
+/// 아니면 사진 목록의 빈 곳 (지금 폴더).
+pub fn folder_menu(app: &AppHandle, tree: bool, fixed: bool, can_paste: bool) -> tauri::Result<Menu<Wry>> {
+    let item = |id: &str, label: &str, enabled: bool| MenuItem::with_id(app, id, label, enabled, None::<&str>);
+    let sep = || PredefinedMenuItem::separator(app);
+    let shift = if cfg!(target_os = "macos") { "⇧" } else { "Shift+" };
+    if tree {
+        return Menu::with_items(
+            app,
+            &[
+                &item("tree:new_folder", "이 폴더 안에 새 폴더…", true)?,
+                &item("tree:rename", "이름 바꾸기…", !fixed)?,
+                &item("tree:reveal", REVEAL_LABEL, true)?,
+                &sep()?,
+                &item("tree:trash", "휴지통으로 이동", !fixed)?,
+            ],
+        );
+    }
+    Menu::with_items(
+        app,
+        &[
+            &item("new_folder", &format!("새 폴더…   {KEY_MOD}{shift}N"), true)?,
+            &item("ctx:clip_paste", &format!("이 폴더에 붙여넣기   {KEY_MOD}V"), can_paste)?,
+            &sep()?,
+            &item("reveal_here", REVEAL_LABEL, true)?,
+        ],
+    )
+}
+
 pub fn context_menu(app: &AppHandle, s: &Settings, images: usize, total: usize, can_paste: bool) -> tauri::Result<Menu<Wry>> {
     let img = images > 0;
     let single = total == 1;
@@ -410,7 +439,6 @@ pub fn context_menu(app: &AppHandle, s: &Settings, images: usize, total: usize, 
             &item("ctx:move_to", "다른 폴더로 이동…", true)?,
             &item("ctx:copy_to", "다른 폴더로 복사…", true)?,
             &item("ctx:organize", "날짜·장소별로 정리…", true)?,
-            &item("ctx:organize_month", "월별로 정리…", true)?,
             &sep()?,
             &item("ctx:rename", "이름 바꾸기", single)?,
             &item("ctx:reveal", REVEAL_LABEL, true)?,

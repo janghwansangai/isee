@@ -146,7 +146,9 @@ struct Cf(Ref);
 
 impl Cf {
     fn new(r: Ref) -> Option<Self> {
-        (!r.is_null()).then_some(Self(r))
+        // then_some(Self(r))는 null이어도 Self를 먼저 만들었다가 버리며 CFRelease(NULL)로 꺼진다
+        // (맥 27에서 덜 받은 JPEG를 열 때 실제로 일어남). null이면 아예 만들지 않는다.
+        (!r.is_null()).then(|| Self(r))
     }
 }
 

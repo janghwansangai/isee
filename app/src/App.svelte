@@ -189,7 +189,7 @@
     if (store.compare) return "비교";
     if (store.viewer >= 0) return "크게 보기";
     if (store.similar) return "비슷한 사진";
-    if (store.organize) return store.organize.month ? "월별 정리" : "날짜·장소 정리";
+    if (store.organize) return "날짜·장소 정리";
     if (store.people) return "인물";
     return store.settings.view_mode === "list" ? "사진 목록(목록 보기)" : "사진 목록";
   }
@@ -217,6 +217,11 @@
       api.openBugReport(screenName()).catch((e) => store.showToast(`${e}`, { error: true }));
       return;
     }
+    // 휴지통 열기도 어느 화면에서든 (목록을 바꾸지 않는다)
+    if (id === "open_trash") {
+      api.showTrash().catch((e) => store.showToast(`${e}`, { error: true }));
+      return;
+    }
     if (EDIT_IDS.has(id)) return onEdit(id as EditId);
     // 편집기에서는 실행 취소가 편집 단계를 되돌린다
     if (store.editor) {
@@ -228,11 +233,15 @@
     if (store.print && !OVERLAY_MENU_OK.has(id)) return;
     if ((store.compare || store.similar || store.organize || (store.people && store.viewer < 0)) && !OVERLAY_MENU_OK.has(id)) return;
     if (id.startsWith("ctx:")) return onCtx(id);
+    if (id.startsWith("tree:")) return onTree(id.slice(5));
     switch (id) {
       case "open_folder":
         return pickAndOpen();
       case "new_folder":
         store.dialog = { type: "newFolder" };
+        return;
+      case "reveal_here":
+        if (store.path) api.reveal(store.path);
         return;
       case "reveal": {
         const t = store.targets()[0] ?? store.path;
@@ -278,8 +287,6 @@
         return store.openSimilar();
       case "organize":
         return store.openOrganize();
-      case "organize_month":
-        return store.openOrganize(true);
       case "edit":
         return store.openEditor();
       case "people":
@@ -601,24 +608,56 @@
   /** 우클릭: 엔진이 OS 메뉴를 띄운다 (고른 항목은 "menu" 이벤트로 돌아옴).
    *  버튼을 누를 때 바로 띄우면 웹뷰가 버튼을 뗀 신호를 받지 못해 다음 클릭 한 번이 무시된다.
    *  그래서 버튼을 뗀 다음에 띄운다 (뗀 신호가 오지 않으면 잠시 뒤에). */
-  let ctxPending = false;
+  let ctxPending: (() => void) | null = null;
   let ctxTimer = 0;
-  function onContext() {
-    ctxPending = true;
+  /** 버튼을 뗀 뒤 show로 메뉴를 띄운다 (왼쪽 폴더 목록도 store.requestMenu로 쓴다) */
+  function requestMenu(show: () => void) {
+    ctxPending = show;
     clearTimeout(ctxTimer);
     ctxTimer = window.setTimeout(openContextMenu, 1000);
   }
+  store.requestMenu = requestMenu;
+  function onContext() {
+    requestMenu(showContextMenu);
+  }
+  /** 사진 목록의 빈 곳 우클릭: 새 폴더 · 붙여넣기 (Finder·탐색기처럼 고르기는 풀린다) */
+  function onBlankContext() {
+    if (!store.path) return;
+    store.selected.clear();
+    requestMenu(() => api.folderMenu(false, false));
+  }
   function openContextMenu() {
-    if (!ctxPending) return;
-    ctxPending = false;
+    const show = ctxPending;
+    if (!show) return;
+    ctxPending = null;
     clearTimeout(ctxTimer);
-    showContextMenu();
+    show();
   }
   /** 작업 막대의 "더 보기": 이미 단추를 뗀 뒤이므로 바로 우클릭 메뉴를 띄운다 */
   function showContextMenu() {
     const paths = store.targets();
     if (!paths.length) return;
     api.contextMenu(store.imageTargets().length, paths.length);
+  }
+
+  /** 왼쪽 폴더 목록 우클릭 메뉴 */
+  function onTree(kind: string) {
+    const p = store.treeTarget;
+    if (!p) return;
+    switch (kind) {
+      case "new_folder":
+        store.dialog = { type: "newFolder", parent: p };
+        return;
+      case "rename":
+        store.dialog = { type: "rename", path: p, name: baseName(p) };
+        return;
+      case "reveal":
+        api.reveal(p);
+        return;
+      case "trash":
+        store.trashFolder(p);
+        return;
+    }
   }
 
   async function onCtx(id: string) {
@@ -631,8 +670,6 @@
         return store.openCompare();
       case "organize":
         return store.openOrganize();
-      case "organize_month":
-        return store.openOrganize(true);
       case "edit":
         return store.openEditor();
       case "flag":
@@ -818,7 +855,7 @@
   </div>
   <main class="main">
     <Safe name="사진 목록">
-      <Grid bind:cols onOpen={openEntry} onContext={() => onContext()} {onDragStart} extraBottom={showActions ? 84 : 0} />
+      <Grid bind:cols onOpen={openEntry} onContext={() => onContext()} onBlank={onBlankContext} {onDragStart} extraBottom={showActions ? 84 : 0} />
     </Safe>
     {#if showActions}
       <Safe name="작업 막대"><ActionBar onAction={onMenu} onMore={showContextMenu} /></Safe>
@@ -867,7 +904,7 @@
 {/if}
 
 {#if store.organize}
-  <Safe name={store.organize.month ? "월별 정리" : "날짜·장소 정리"} overlay onclose={() => (store.organize = null)}><OrganizeView bind:this={organizeView} /></Safe>
+  <Safe name="날짜·장소 정리" overlay onclose={() => (store.organize = null)}><OrganizeView bind:this={organizeView} /></Safe>
 {/if}
 
 {#if store.print}
@@ -939,6 +976,9 @@
   {#key store.toast.id}
     <div class="toast" class:error={store.toast.error} class:lifted={showActions} role="status">
       {store.toast.message}
+      {#if store.toast.trash}
+        <button onclick={() => api.showTrash().catch((e) => store.showToast(`${e}`, { error: true }))} title="지운 파일을 휴지통에서 골라 보여 줍니다">휴지통 보기</button>
+      {/if}
       {#if store.toast.undo}
         <button onclick={() => store.undo()}>되돌리기 <kbd>{isMac ? "⌘Z" : "Ctrl+Z"}</kbd></button>
       {/if}

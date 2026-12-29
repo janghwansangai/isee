@@ -7,7 +7,9 @@ import {
   baseName,
   fmtDuration,
   fmtSize,
+  isInside,
   isMac,
+  parentOf,
   scopeLabel,
   type CloudDone,
   type CloudEstimate,
@@ -27,11 +29,13 @@ export interface Toast {
   message: string;
   error?: boolean;
   undo?: boolean;
+  /** "휴지통 보기" 단추 (휴지통으로 보낸 뒤) */
+  trash?: boolean;
 }
 
 export type Dialog =
   | { type: "rename"; path: string; name: string }
-  | { type: "newFolder" }
+  | { type: "newFolder"; parent?: string }
   | { type: "quickFolders" }
   | { type: "convertValue"; kind: "resize" | "size" | "quality"; paths: string[] }
   | { type: "watermark"; paths: string[] }
@@ -58,7 +62,6 @@ const DEFAULT_SETTINGS: Settings = {
   similar: { level: 3, keep: 1, rules: ["sharp", "exposure", "noise", "resolution", "newest"] },
   organize: { pattern: "{년}/{년}-{월}", level: "city", guess_place: true, event_hours: 6 },
   organize_copy: false,
-  month_copy: false,
   face_accuracy: "normal",
   face_profile: "all",
   theme: "dark",
@@ -118,8 +121,15 @@ class Store {
   /** 인쇄 화면: 인쇄할 사진 */
   print = $state<Entry[] | null>(null);
   /** 날짜·장소별 정리 화면: 고른 항목 (비어 있으면 폴더 전체) */
-  /** month: 월별 정리 (찍은 달마다 "2024-05" 폴더, 규칙을 고르지 않음) */
-  organize = $state<{ folder: string; paths: string[]; month?: boolean } | null>(null);
+  organize = $state<{ folder: string; paths: string[] } | null>(null);
+  /** 폴더를 만들거나 지우거나 옮기면 올린다 → 왼쪽 폴더 목록이 펼친 폴더의 하위 폴더를 다시 읽는다 */
+  treeTick = $state(0);
+  /** 다시 읽을 때 펼칠 폴더 (그 안에 새 폴더를 만들었을 때) */
+  treeReveal: string | null = null;
+  /** 왼쪽 폴더 목록에서 우클릭한 폴더 */
+  treeTarget: string | null = null;
+  /** 우클릭 메뉴를 마우스 버튼을 뗀 뒤 띄우는 App의 함수 (왼쪽 폴더 목록이 쓴다) */
+  requestMenu: ((show: () => void) => void) | null = null;
   /** 변환·붙여넣기 진행 상황 (끝난 수 / 전체). bytes: [복사한 바이트, 전체], cancel: 멈춤 단추를 보인다 */
   progress = $state<{ done: number; total: number; label: string; bytes?: [number, number]; cancel?: boolean } | null>(null);
   /** ⌘C·⌘X로 담은 파일 (잘라낸 것은 붙여넣을 때까지 흐리게 보인다) */
@@ -512,9 +522,9 @@ class Store {
   }
 
   /** sticky: 저절로 사라지지 않음 (끝날 때 다른 알림으로 바꾸거나 hideToast) */
-  showToast(message: string, opts: { error?: boolean; undo?: boolean; sticky?: boolean } = {}) {
+  showToast(message: string, opts: { error?: boolean; undo?: boolean; sticky?: boolean; trash?: boolean } = {}) {
     clearTimeout(this.toastTimer);
-    this.toast = { id: Date.now(), message, error: opts.error, undo: opts.undo };
+    this.toast = { id: Date.now(), message, error: opts.error, undo: opts.undo, trash: opts.trash };
     // 오류와 되돌리기 안내는 오래 보여 준다
     if (!opts.sticky) this.toastTimer = window.setTimeout(() => (this.toast = null), opts.undo || opts.error ? 7000 : 3500);
     if (opts.error) api.perfLog(`오류: ${message}`, 0);
@@ -525,15 +535,15 @@ class Store {
     this.toast = null;
   }
 
-  private report(r: { ok: string[]; failed: { path: string; error: string }[] }, verb: string) {
+  private report(r: { ok: string[]; failed: { path: string; error: string }[] }, verb: string, trash = false) {
     if (r.failed.length) {
       const f = r.failed[0];
       this.showToast(
         `${r.ok.length}개 ${verb}, ${r.failed.length}개 실패 (${baseName(f.path)}: ${f.error})`,
-        { error: true, undo: r.ok.length > 0 },
+        { error: true, undo: r.ok.length > 0, trash: trash && r.ok.length > 0 },
       );
     } else {
-      this.showToast(`${r.ok.length}개를 ${verb}`, { undo: true });
+      this.showToast(`${r.ok.length}개를 ${verb}`, { undo: true, trash });
     }
   }
 
@@ -552,8 +562,29 @@ class Store {
       if (!ok) return;
     }
     const r = await api.trash(paths);
-    this.report(r, "휴지통으로 보냈습니다");
+    this.report(r, "휴지통으로 보냈습니다", true);
+    if (dirs > 0) this.treeTick++;
     await this.reload();
+  }
+
+  /** 왼쪽 폴더 목록에서 폴더 하나를 휴지통으로 (안의 파일도 함께, 되돌리기 가능) */
+  async trashFolder(path: string) {
+    const ok = await ask(`'${baseName(path)}' 폴더를 휴지통으로 보낼까요?\n폴더 안의 사진과 파일도 모두 함께 갑니다. 휴지통에서 되돌릴 수 있습니다.`, {
+      title: "폴더를 휴지통으로",
+      kind: "warning",
+      okLabel: "휴지통으로",
+      cancelLabel: "취소",
+    });
+    if (!ok) return;
+    const r = await api.trash([path]);
+    this.report(r, "휴지통으로 보냈습니다", true);
+    if (!r.ok.length) return;
+    this.treeTick++;
+    // 보고 있던 폴더(또는 그 상위)를 지웠으면 지운 폴더의 상위로 간다
+    const cur = this.path;
+    const up = parentOf(path);
+    if (cur && up && (cur === path || isInside(path, cur))) await this.open(up, { push: false });
+    else await this.reload();
   }
 
   async transferTargets(dest: string, copy: boolean) {
@@ -561,6 +592,7 @@ class Store {
     if (!paths.length) return;
     const r = await api.transfer(paths, dest, copy);
     this.report(r, copy ? `'${baseName(dest)}'에 복사했습니다` : `'${baseName(dest)}'(으)로 옮겼습니다`);
+    this.treeTick++;
     if (!copy) await this.reload();
   }
 
@@ -610,6 +642,7 @@ class Store {
         return;
       }
       if (r.moved && r.ok.length) this.clip = null;
+      if (r.ok.length) this.treeTick++;
       if (this.path === dest) {
         await this.reload();
         this.selectPaths(r.ok);
@@ -682,7 +715,10 @@ class Store {
     try {
       const r = await api.undo();
       this.showToast(r ? r.message : "되돌릴 작업이 없습니다");
-      if (r) await this.reload();
+      if (r) {
+        this.treeTick++;
+        await this.reload();
+      }
     } catch (e) {
       this.showToast(`되돌리지 못했습니다: ${e}`, { error: true });
     }
@@ -725,17 +761,26 @@ class Store {
       return;
     }
     const r = await api.trash(paths);
-    this.report(r, "휴지통으로 보냈습니다");
+    this.report(r, "휴지통으로 보냈습니다", true);
     await this.reload();
   }
 
+  /** 비교할 사진: 2장 이상 골랐으면 고른 사진, 빠른 고르기 중에 덜 골랐으면 남김(P) 표시한 사진.
+   *  빠른 고르기에서는 P를 누를 때마다 다음 사진으로 넘어가서 고른 사진이 늘 한 장뿐이기 때문. */
+  compareTargets(): { paths: string[]; picked: boolean } {
+    const sel = this.imageTargets();
+    if (sel.length >= 2 || !this.settings.culling) return { paths: sel, picked: false };
+    const picked = this.imageIndices.map((i) => this.entries[i].path).filter((p) => this.marks[p]?.flag === 1);
+    return picked.length >= 2 ? { paths: picked, picked: true } : { paths: sel, picked: false };
+  }
+
   /** 고른 사진을 비교 화면으로 (2~9장) */
-  openCompare(paths = this.imageTargets(), opts: { keep?: string[]; entries?: Entry[] } = {}) {
+  openCompare(paths = this.compareTargets().paths, opts: { keep?: string[]; entries?: Entry[] } = {}) {
     if (paths.length < 2) {
-      this.showToast("비교할 사진을 2장 이상 고르세요");
+      this.showToast(this.settings.culling ? "비교할 사진을 2장 이상 고르거나 P로 남김 표시하세요" : "비교할 사진을 2장 이상 고르세요");
       return;
     }
-    if (paths.length > 9) this.showToast(`처음 9장만 비교합니다 (고른 사진 ${paths.length}장)`);
+    if (paths.length > 9) this.showToast(`처음 9장만 비교합니다 (${paths.length}장 가운데)`);
     this.compareKeep = opts.keep ?? [];
     this.compareExtra = Object.fromEntries((opts.entries ?? []).map((e) => [e.path, e]));
     this.compare = paths.slice(0, 9);
@@ -779,8 +824,8 @@ class Store {
     this.editor = { path: e.path, entry: e };
   }
 
-  /** 날짜·장소별 정리 (month면 월별 정리): 2개 이상 골랐으면 그것만, 아니면 지금 폴더 전체 */
-  openOrganize(month = false) {
+  /** 날짜·장소별 정리: 2개 이상 골랐으면 그것만, 아니면 지금 폴더 전체 */
+  openOrganize() {
     if (!this.path) return;
     const sel = this.selectedPaths();
     this.viewer = -1;
@@ -788,7 +833,7 @@ class Store {
     this.similar = false;
     // 하위 폴더·다른 폴더를 함께 보고 있으면 보이는 사진·동영상 전부가 대상
     const all = this.singleFolder ? [] : this.entries.filter((e) => e.kind === "image" || e.kind === "video").map((e) => e.path);
-    this.organize = { folder: this.path, paths: sel.length >= 2 ? sel : all, month };
+    this.organize = { folder: this.path, paths: sel.length >= 2 ? sel : all };
   }
 
   /** 비슷한 사진 정리 화면 (지금 폴더) */

@@ -78,6 +78,10 @@ pub struct AppState {
     pub settings_path: PathBuf,
     pub checks: Mutex<menu::Checks>,
     undo: Mutex<Vec<UndoOp>>,
+    /// 마지막으로 휴지통에 보낸 파일의 휴지통 안 위치 (맥, "휴지통 보기"가 골라 보여 준다).
+    /// 다시 켜도 쓰도록 last_trashed.json에 적어 둔다
+    last_trashed: Mutex<Vec<String>>,
+    last_trashed_path: PathBuf,
     pending_open: Mutex<Option<String>>,
     started: Instant,
     started_unix_ms: f64,
@@ -397,11 +401,21 @@ struct OpResult {
     failed: Vec<Failure>,
 }
 
+/// 데스크탑·다운로드·드라이브 맨 위 같은 중요한 폴더면 그 까닭 (지우기·이름 바꾸기·옮기기를 막는다)
+fn protected(path: &str) -> Option<String> {
+    let p = Path::new(path);
+    (p.is_dir() && fsops::protected_dir(p)).then(|| "중요한 폴더라 지우거나 옮기거나 이름을 바꾸지 않습니다".to_string())
+}
+
 #[tauri::command]
 async fn trash(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<OpResult> {
     let mut done = Vec::new();
     let mut failed = Vec::new();
     for p in paths {
+        if let Some(e) = protected(&p) {
+            failed.push(Failure { path: p, error: e });
+            continue;
+        }
         match fsops::trash(Path::new(&p)) {
             Ok(t) => {
                 state.viewer.forget(&p);
@@ -412,9 +426,48 @@ async fn trash(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<OpRe
     }
     let ok = done.iter().map(|t| t.original.clone()).collect();
     if !done.is_empty() {
+        let at: Vec<String> = done.iter().filter_map(|t| t.trashed.clone()).collect();
+        if !at.is_empty() {
+            let _ = serde_json::to_vec(&at).map(|b| std::fs::write(&state.last_trashed_path, b));
+            *state.last_trashed.lock() = at;
+        }
         state.undo.lock().push(UndoOp::Trash(done));
     }
     Ok(OpResult { ok, failed })
+}
+
+/// 휴지통을 연다. 맥은 마지막으로 보낸 파일을 골라 둔 채로 연다: 이렇게 열어야 구글 드라이브에서 지운 것도
+/// 함께 보인다 (휴지통 폴더만 열면 이 맥의 파일만 보임). 되돌렸거나 휴지통을 비워 그 파일이 없으면 휴지통 폴더를 연다.
+/// 윈도우는 휴지통 창을 연다.
+#[tauri::command]
+fn show_trash(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let items: Vec<String> = state.last_trashed.lock().iter().filter(|p| Path::new(p).exists()).cloned().collect();
+    #[cfg(target_os = "macos")]
+    {
+        // Finder에 부탁만 한다 (iSee가 휴지통 폴더를 직접 읽지는 않는다)
+        let trash = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".Trash")).unwrap_or_default();
+        app.run_on_main_thread(move || {
+            use objc2_foundation::{NSArray, NSString, NSURL};
+            let ws = objc2_app_kit::NSWorkspace::sharedWorkspace();
+            if items.is_empty() {
+                ws.selectFile_inFileViewerRootedAtPath(None, &NSString::from_str(&trash.to_string_lossy()));
+            } else {
+                let urls: Vec<_> = items.iter().take(200).map(|p| NSURL::fileURLWithPath(&NSString::from_str(p))).collect();
+                ws.activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&urls));
+            }
+        })
+        .map_err(err)
+    }
+    #[cfg(windows)]
+    {
+        let _ = (app, items);
+        std::process::Command::new("explorer").arg("shell:RecycleBinFolder").spawn().map(|_| ()).map_err(err)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, items);
+        std::process::Command::new("xdg-open").arg("trash:///").spawn().map(|_| ()).map_err(err)
+    }
 }
 
 #[tauri::command]
@@ -427,6 +480,10 @@ async fn transfer(
     let mut moved = Vec::new();
     let mut failed = Vec::new();
     for p in paths {
+        if let Some(e) = protected(&p).filter(|_| !copy) {
+            failed.push(Failure { path: p, error: e });
+            continue;
+        }
         match fsops::transfer(Path::new(&p), Path::new(&dest), copy) {
             Ok(m) => {
                 if !copy {
@@ -574,6 +631,11 @@ fn run_paste(app: &AppHandle, paths: Vec<String>, dest: &str, mov: bool, from_os
             break;
         }
         let size = sizes[i];
+        if let Some(e) = protected(p).filter(|_| mov) {
+            failed.push(Failure { path: p.clone(), error: e });
+            base += size;
+            continue;
+        }
         let r = fsops::paste(Path::new(p), dest_p, !mov, &state.paste_cancel, &mut |b| emit(i, base + b.min(size), false));
         match r {
             Ok(Some(m)) => {
@@ -623,6 +685,9 @@ fn can_paste(state: &AppState) -> bool {
 
 #[tauri::command]
 async fn rename(state: State<'_, AppState>, path: String, name: String) -> CmdResult<String> {
+    if let Some(e) = protected(&path) {
+        return Err(e);
+    }
     let m = fsops::rename(Path::new(&path), &name).map_err(err)?;
     state.viewer.forget(&path);
     state.path_moved(&m.from, &m.to);
@@ -1039,12 +1104,11 @@ async fn organize_scan(
 }
 
 /// 규칙대로 어느 폴더에 몇 장이 갈지 (파일은 건드리지 않음). 고른 규칙은 설정에 기억한다.
-/// remember=false(월별 정리)면 날짜·장소별 정리에서 고른 규칙을 바꾸지 않는다.
 #[tauri::command]
-async fn organize_plan(app: AppHandle, options: organize::Options, remember: Option<bool>) -> CmdResult<organize::Plan> {
+async fn organize_plan(app: AppHandle, options: organize::Options) -> CmdResult<organize::Plan> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        if remember != Some(false) {
+        {
             let mut s = state.settings.lock();
             if s.organize != options {
                 s.organize = options.clone();
@@ -1478,6 +1542,26 @@ async fn save_edit(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResul
 }
 
 // ───────────────────────── 빠른 변환 (2단계) ─────────────────────────
+
+/// 폴더 우클릭 메뉴 (왼쪽 폴더 목록, 사진 목록의 빈 곳). 고른 항목은 "menu" 이벤트로 화면에 전달된다.
+#[tauri::command]
+fn folder_menu(
+    app: AppHandle,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    tree: bool,
+    fixed: bool,
+    path: Option<String>,
+) -> CmdResult<()> {
+    // 데스크탑·다운로드 같은 중요한 폴더는 이름 바꾸기·지우기를 처음부터 막아 보인다
+    let fixed = fixed || path.as_deref().is_some_and(|p| protected(p).is_some());
+    let menu = menu::folder_menu(&app, tree, fixed, can_paste(&state)).map_err(err)?;
+    window.popup_menu(&menu).map_err(err)?;
+    *state.ctx_menu.lock() = Some(menu);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || menu::refocus_webview(&handle));
+    Ok(())
+}
 
 /// 사진 우클릭 메뉴를 커서 위치에 띄운다. 고른 항목은 "menu" 이벤트로 화면에 전달된다.
 #[tauri::command]
@@ -2060,6 +2144,13 @@ pub fn run() {
                 settings_path,
                 checks: Mutex::new(checks),
                 undo: Mutex::new(Vec::new()),
+                last_trashed: Mutex::new(
+                    std::fs::read(config_dir.join("last_trashed.json"))
+                        .ok()
+                        .and_then(|b| serde_json::from_slice(&b).ok())
+                        .unwrap_or_default(),
+                ),
+                last_trashed_path: config_dir.join("last_trashed.json"),
                 pending_open: Mutex::new(pending),
                 started,
                 started_unix_ms,
@@ -2108,9 +2199,11 @@ pub fn run() {
             create_folder,
             undo,
             reveal,
+            show_trash,
             open_default,
             is_dir,
             context_menu,
+            folder_menu,
             set_marks,
             analyze_folder,
             stop_analysis,

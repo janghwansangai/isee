@@ -28,12 +28,47 @@ fn trash_impl(path: &Path) -> anyhow::Result<Trashed> {
     let fm = NSFileManager::defaultManager();
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let mut out = None;
-    fm.trashItemAtURL_resultingItemURL_error(&url, Some(&mut out))
-        .map_err(|e| anyhow::anyhow!(e.localizedDescription().to_string()))?;
+    if let Err(e) = fm.trashItemAtURL_resultingItemURL_error(&url, Some(&mut out)) {
+        // 구글 드라이브·OneDrive 같은 클라우드 드라이브(File Provider)는 Finder 같은 몇몇 앱에만
+        // 휴지통 보내기를 허락하고 다른 앱에는 "접근 권한이 없다"(513)며 거절한다.
+        // 읽기·옮기기는 허락하므로, 그 드라이브 맨 위의 휴지통(.Trash)으로 직접 옮긴다.
+        // 그러면 Finder에서 지운 것과 같이 드라이브 휴지통(웹)으로 가고, 되돌리기도 그대로 된다.
+        if let Some(trash) = cloud_trash_dir(&fm, &url) {
+            let to = unique_in(&trash, &file_name(path));
+            if std::fs::rename(path, &to).is_ok() {
+                return Ok(Trashed {
+                    original: path.to_string_lossy().into_owned(),
+                    trashed: Some(to.to_string_lossy().into_owned()),
+                });
+            }
+        }
+        anyhow::bail!(e.localizedDescription().to_string());
+    }
     Ok(Trashed {
         original: path.to_string_lossy().into_owned(),
         trashed: out.and_then(|u| u.path()).map(|s| s.to_string()),
     })
+}
+
+/// 클라우드 드라이브(~/Library/CloudStorage/…) 안의 파일이면 그 드라이브의 휴지통 폴더.
+/// 맥이 알려 주는 휴지통 위치를 쓰고, 보통 휴지통(~/.Trash)이면 쓰지 않는다.
+#[cfg(target_os = "macos")]
+fn cloud_trash_dir(fm: &objc2_foundation::NSFileManager, url: &objc2_foundation::NSURL) -> Option<PathBuf> {
+    use objc2_foundation::{NSSearchPathDirectory, NSSearchPathDomainMask};
+    let dir = fm
+        .URLForDirectory_inDomain_appropriateForURL_create_error(
+            NSSearchPathDirectory::TrashDirectory,
+            NSSearchPathDomainMask::UserDomainMask,
+            Some(url),
+            false,
+        )
+        .ok()?
+        .path()?
+        .to_string();
+    let dir = PathBuf::from(dir);
+    let home_trash = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".Trash"));
+    let in_cloud = dir.to_string_lossy().contains("/Library/CloudStorage/");
+    (in_cloud && Some(&dir) != home_trash.as_ref() && dir.is_dir()).then_some(dir)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -460,6 +495,42 @@ pub fn create_dir(parent: &Path, name: &str) -> anyhow::Result<String> {
     Ok(p.to_string_lossy().into_owned())
 }
 
+/// 휴지통으로 보내거나 이름을 바꾸거나 옮기면 안 되는 폴더:
+/// 디스크 맨 위, 홈과 홈 바로 아래 기본 폴더(데스크탑·문서·다운로드·사진 등), 연결된 디스크(/Volumes/…),
+/// 클라우드 드라이브의 계정 폴더와 그 바로 아래(내 드라이브·공유 드라이브 등).
+pub fn protected_dir(p: &Path) -> bool {
+    let Some(parent) = p.parent() else {
+        return true; // "/", "C:\"
+    };
+    let name = file_name(p);
+    // 맥·리눅스 "/" 바로 아래 (/Users, /Applications, /System …)
+    if cfg!(unix) && parent == Path::new("/") {
+        return true;
+    }
+    if parent == Path::new("/Volumes") {
+        return true;
+    }
+    if let Some(home) = crate::listing::home_dir() {
+        if p == home {
+            return true;
+        }
+        const HOME_DIRS: [&str; 12] = [
+            "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Videos", "Library", "Applications",
+            "Public", "AppData", "OneDrive",
+        ];
+        if parent == home && HOME_DIRS.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
+            return true;
+        }
+        let cloud = home.join("Library").join("CloudStorage");
+        if parent == cloud || parent.parent() == Some(cloud.as_path()) {
+            return true;
+        }
+    }
+    // 윈도우 구글 드라이브 (G:\내 드라이브 등)
+    const DRIVE_TOPS: [&str; 6] = ["My Drive", "내 드라이브", "Shared drives", "공유 드라이브", "Other computers", "다른 컴퓨터"];
+    parent.parent().is_none() && DRIVE_TOPS.contains(&name.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -561,6 +632,27 @@ mod tests {
         assert!(a.join("big.mov").exists());
         assert_eq!(std::fs::read_dir(&b).unwrap().count(), 0, "만들던 사본은 지운다");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn important_folders_are_protected() {
+        let home = crate::listing::home_dir().unwrap();
+        for p in [home.clone(), home.join("Desktop"), home.join("downloads"), home.join("Pictures")] {
+            assert!(protected_dir(&p), "{p:?}");
+        }
+        let cloud = home.join("Library/CloudStorage");
+        assert!(protected_dir(&cloud.join("GoogleDrive-a@b.c")));
+        assert!(protected_dir(&cloud.join("GoogleDrive-a@b.c").join("내 드라이브")));
+        assert!(!protected_dir(&cloud.join("GoogleDrive-a@b.c").join("내 드라이브").join("4반")));
+        assert!(!protected_dir(&home.join("Pictures").join("4반 소풍")));
+        assert!(!protected_dir(&home.join("수업 사진")));
+        assert!(!protected_dir(&tmp("protect")));
+        #[cfg(unix)]
+        {
+            assert!(protected_dir(Path::new("/")));
+            assert!(protected_dir(Path::new("/Users")));
+            assert!(protected_dir(Path::new("/Volumes/USB")));
+        }
     }
 
     #[test]

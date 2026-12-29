@@ -142,9 +142,10 @@
         store.showToast(`${r.ok.length}장 정리, ${r.failed.length}장 실패 (${baseName(f.path)}: ${f.error})`, {
           error: true,
           undo: r.ok.length > 0,
+          trash: r.ok.length > 0,
         });
       } else {
-        store.showToast(`${what} ${r.ok.length}장을 휴지통으로 보냈습니다`, { undo: true });
+        store.showToast(`${what} ${r.ok.length}장을 휴지통으로 보냈습니다`, { undo: true, trash: true });
       }
       await store.reload();
       refreshSoon(0);
