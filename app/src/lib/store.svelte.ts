@@ -39,7 +39,9 @@ export type Dialog =
   | { type: "quickFolders" }
   | { type: "convertValue"; kind: "resize" | "size" | "quality"; paths: string[] }
   | { type: "watermark"; paths: string[] }
-  | { type: "batchRename"; paths: string[] };
+  | { type: "batchRename"; paths: string[] }
+  /** 휴지통으로 보내기 전에 묻기 (store.confirmTrash). head: 무엇을 지우는지 한 줄, names: 파일 이름 몇 개 */
+  | { type: "confirmTrash"; head: string; names: string[]; more: number; dirs: number; resolve: (ok: boolean) => void };
 
 const DEFAULT_SETTINGS: Settings = {
   kinds: { image: true, video: false, pdf: false, doc: false, other: false },
@@ -65,6 +67,7 @@ const DEFAULT_SETTINGS: Settings = {
   face_accuracy: "normal",
   face_profile: "all",
   theme: "dark",
+  confirm_trash: true,
 };
 
 class Store {
@@ -547,20 +550,38 @@ class Store {
     }
   }
 
+  /** 휴지통으로 보내기 전에 한 번 묻는다. 설정에서 끄면(파일 메뉴 › 휴지통으로 보내기 전에 묻기) 바로 true.
+   *  dirs: 그중 폴더 수, photos: 모두 사진이면 "사진 N장", head: 무엇을 지우는지 직접 쓴 한 줄. 보내면 true. */
+  confirmTrash(paths: string[], o: { dirs?: number; photos?: boolean; head?: string } = {}): Promise<boolean> {
+    if (!paths.length) return Promise.resolve(false);
+    if (!this.settings.confirm_trash) return Promise.resolve(true);
+    const dirs = o.dirs ?? 0;
+    const files = paths.length - dirs;
+    const one = paths.length === 1 ? `'${baseName(paths[0])}'${dirs ? " 폴더" : ""}` : "";
+    const what = o.photos ? `사진 ${files.toLocaleString()}장` : `파일 ${files.toLocaleString()}개`;
+    const folders = `폴더 ${dirs.toLocaleString()}개`;
+    // 장은 받침이 있어 "과", 개는 "와"
+    const count = dirs && files ? `${what}${o.photos ? "과" : "와"} ${folders}` : dirs ? folders : what;
+    const names = paths.length > 1 ? paths.slice(0, 3).map(baseName) : [];
+    return new Promise((resolve) => {
+      // 이미 묻는 중이면 앞의 것은 취소로 끝낸다 (메뉴를 두 번 눌렀을 때)
+      if (this.dialog?.type === "confirmTrash") this.dialog.resolve(false);
+      this.dialog = { type: "confirmTrash", head: o.head ?? (one || count), names, more: paths.length - names.length, dirs, resolve };
+    });
+  }
+
   async trashTargets() {
     const paths = this.targets();
     if (!paths.length) return;
-    // 사진은 바로 버리지만(되돌리기 가능), 폴더가 섞여 있으면 한 번 묻는다
-    const dirs = this.entries.filter((e) => e.kind === "dir" && paths.includes(e.path)).length;
-    if (dirs > 0) {
-      const ok = await ask(`폴더 ${dirs}개가 포함되어 있습니다. 휴지통으로 보낼까요?`, {
-        title: "휴지통으로 이동",
-        kind: "warning",
-        okLabel: "휴지통으로",
-        cancelLabel: "취소",
-      });
-      if (!ok) return;
+    const picked = new Set(paths);
+    let dirs = 0,
+      photos = 0;
+    for (const e of this.entries) {
+      if (!picked.has(e.path)) continue;
+      if (e.kind === "dir") dirs++;
+      else if (e.kind === "image") photos++;
     }
+    if (!(await this.confirmTrash(paths, { dirs, photos: photos > 0 && photos === paths.length - dirs }))) return;
     const r = await api.trash(paths);
     this.report(r, "휴지통으로 보냈습니다", true);
     if (dirs > 0) this.treeTick++;
@@ -569,13 +590,7 @@ class Store {
 
   /** 왼쪽 폴더 목록에서 폴더 하나를 휴지통으로 (안의 파일도 함께, 되돌리기 가능) */
   async trashFolder(path: string) {
-    const ok = await ask(`'${baseName(path)}' 폴더를 휴지통으로 보낼까요?\n폴더 안의 사진과 파일도 모두 함께 갑니다. 휴지통에서 되돌릴 수 있습니다.`, {
-      title: "폴더를 휴지통으로",
-      kind: "warning",
-      okLabel: "휴지통으로",
-      cancelLabel: "취소",
-    });
-    if (!ok) return;
+    if (!(await this.confirmTrash([path], { dirs: 1 }))) return;
     const r = await api.trash([path]);
     this.report(r, "휴지통으로 보냈습니다", true);
     if (!r.ok.length) return;
@@ -760,6 +775,7 @@ class Store {
       this.showToast("버림으로 표시한 사진이 없습니다 (X로 표시)");
       return;
     }
+    if (!(await this.confirmTrash(paths, { photos: true, head: `버림(X)으로 표시한 사진 ${paths.length.toLocaleString()}장` }))) return;
     const r = await api.trash(paths);
     this.report(r, "휴지통으로 보냈습니다", true);
     await this.reload();

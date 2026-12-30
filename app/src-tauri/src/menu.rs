@@ -104,6 +104,8 @@ pub fn build(app: &AppHandle, s: &Settings) -> tauri::Result<(Menu<Wry>, Checks)
     let rename = MenuItem::with_id(app, "rename", "이름 바꾸기", true, None::<&str>)?;
     let trash = MenuItem::with_id(app, "trash", "휴지통으로 이동", true, None::<&str>)?;
     let show_trash = MenuItem::with_id(app, "open_trash", "휴지통 열기 (지운 파일 보기)", true, None::<&str>)?;
+    // id가 show_로 시작하면 체크 항목으로 여겨 화면에 알리지 않으므로 이름에 주의 (on_event)
+    let confirm_trash = check("confirm_trash", "휴지통으로 보내기 전에 묻기", s.confirm_trash, None)?;
     let print = MenuItem::with_id(app, "print", "인쇄…", true, mac_accel("CmdOrCtrl+P"))?;
     let (sep1, sep2) = (sep()?, sep()?);
     let close = PredefinedMenuItem::close_window(app, Some("창 닫기"))?;
@@ -111,7 +113,7 @@ pub fn build(app: &AppHandle, s: &Settings) -> tauri::Result<(Menu<Wry>, Checks)
         app,
         "파일",
         true,
-        &[&open_folder, &add_folders, &new_folder, &sep1, &reveal, &rename, &trash, &show_trash, &sep2, &print, &sep()?, &close],
+        &[&open_folder, &add_folders, &new_folder, &sep1, &reveal, &rename, &trash, &show_trash, &confirm_trash, &sep2, &print, &sep()?, &close],
     )?;
     // 복사·오려두기·붙여넣기: 고른 파일을 탐색기처럼 다른 폴더로 (글자 칸에서는 보통 글자 편집)
     // 맥: 메뉴가 ⌘C·⌘X·⌘V를 받아 화면에 알리고, 글자 칸이면 화면이 웹뷰에 원래 동작을 돌려준다 (clip::native_edit).
@@ -476,6 +478,7 @@ pub fn sync_checks(checks: &Checks, s: &Settings) {
     set("show_hidden", s.show_hidden);
     set("show_hud", s.show_hud);
     set("culling", s.culling);
+    set("confirm_trash", s.confirm_trash);
 }
 
 /// 메뉴가 닫힌 뒤 웹뷰가 다시 클릭·키 입력을 받도록 포커스를 준다.
@@ -511,6 +514,7 @@ pub fn on_event(app: &AppHandle, ev: MenuEvent) {
             "show_info" => s.show_info = !s.show_info,
             "show_hidden" => s.show_hidden = !s.show_hidden,
             "show_hud" => s.show_hud = !s.show_hud,
+            "confirm_trash" => s.confirm_trash = !s.confirm_trash,
             "ctx:save:new" => s.convert_save = "new".into(),
             "ctx:save:overwrite" => s.convert_save = "overwrite".into(),
             _ => {}
@@ -522,7 +526,7 @@ pub fn on_event(app: &AppHandle, ev: MenuEvent) {
         s.save(&state.settings_path);
         sync_checks(&state.checks.lock(), &s);
         let _ = app.emit("settings-changed", &s);
-    } else if id.starts_with("kind_") || id.starts_with("sort_") || id.starts_with("show_") || id.starts_with("view_") || id == "culling" || id == "include_subfolders" {
+    } else if id.starts_with("kind_") || id.starts_with("sort_") || id.starts_with("show_") || id.starts_with("view_") || id == "culling" || id == "include_subfolders" || id == "confirm_trash" {
         // 체크 항목을 눌렀지만 값이 그대로면 macOS가 바꾼 체크 표시를 되돌린다.
         sync_checks(&state.checks.lock(), &state.settings.lock());
     } else if id == "homepage" {

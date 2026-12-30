@@ -239,6 +239,7 @@
     }
     if (!others.length) return;
     const keep = [...kept];
+    if (!(await store.confirmTrash(others, { photos: true, head: `남김 표시하지 않은 사진 ${others.length}장` }))) return;
     const r = await api.trash(others);
     store.compare = null;
     store.showToast(`${r.ok.length}장을 휴지통으로 보내고 ${keep.length}장을 남겼습니다`, { undo: true, error: r.failed.length > 0, trash: r.ok.length > 0 });

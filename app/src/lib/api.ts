@@ -100,6 +100,8 @@ export interface Settings {
   face_profile: "all" | "half" | "front";
   /** 화면 색 */
   theme: "dark" | "light";
+  /** 휴지통으로 보내기 전에 한 번 묻기 (기본 켜짐) */
+  confirm_trash: boolean;
 }
 
 // ───── 인물 (8단계) ─────

@@ -72,6 +72,8 @@ pub struct Settings {
     pub face_profile: isee_core::people::Profile,
     /// 화면 색: "dark"(어두운 화면) | "light"(밝은 화면)
     pub theme: String,
+    /// 파일·폴더를 휴지통으로 보내기 전에 한 번 묻는다 (기본 켜짐, 끄면 바로 보냄)
+    pub confirm_trash: bool,
 }
 
 impl Default for Settings {
@@ -102,6 +104,7 @@ impl Default for Settings {
             face_accuracy: Default::default(),
             face_profile: Default::default(),
             theme: "dark".into(),
+            confirm_trash: true,
         }
     }
 }

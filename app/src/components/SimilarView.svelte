@@ -2,7 +2,6 @@
   import { onMount, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { listen } from "@tauri-apps/api/event";
-  import { ask } from "@tauri-apps/plugin-dialog";
   import { store } from "../lib/store.svelte";
   import {
     api,
@@ -128,8 +127,10 @@
     );
   }
 
-  async function trash(paths: string[], what: string) {
+  /** head: 묻는 창에 보일 한 줄 (없으면 "흐린 사진 3장"처럼) */
+  async function trash(paths: string[], what: string, head?: string) {
     if (!paths.length || working) return;
+    if (!(await store.confirmTrash(paths, { photos: true, head: head ?? `${what} ${paths.length.toLocaleString()}장` }))) return;
     working = true;
     try {
       const r = await api.trash(paths);
@@ -157,11 +158,12 @@
   async function trashAllRest() {
     const n = restAll.length;
     if (!n) return;
-    const ok = await ask(
-      `비슷한 묶음 ${report?.groups.length ?? 0}개에서 추천하지 않은 ${n}장(${fmtSize(restAll.reduce((a, m) => a + m.size, 0))})을 휴지통으로 보낼까요?\n휴지통에서 되살리거나 ${navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl+"}Z로 되돌릴 수 있습니다.`,
-      { title: "비슷한 사진 정리", kind: "warning", okLabel: "휴지통으로", cancelLabel: "취소" },
+    const size = fmtSize(restAll.reduce((a, m) => a + m.size, 0));
+    await trash(
+      restAll.map((m) => m.path),
+      "추천하지 않은 사진",
+      `비슷한 묶음 ${report?.groups.length ?? 0}개에서 추천하지 않은 사진 ${n.toLocaleString()}장 (${size})`,
     );
-    if (ok) await trash(restAll.map((m) => m.path), "추천하지 않은 사진");
   }
 
   /** 지우지 않고 표시만: 남길 것은 남김, 나머지는 버림 (빠른 고르기 모드에서 이어서 정리) */
