@@ -569,7 +569,8 @@
     const paths = store.imageTargets();
     if (!paths.length) return;
     await store.setMarks(paths, flag, rating);
-    if (!store.settings.culling || paths.length > 1) return;
+    // U(남김·버림 지우기)와 0(별점 지우기)은 고쳐 매기는 것이라 그 사진에 머문다
+    if (!store.settings.culling || paths.length > 1 || flag === 0 || rating === 0) return;
     if (store.viewer >= 0) viewer?.go(1);
     else {
       const imgs = store.imageIndices;
@@ -870,7 +871,7 @@
     {#if otherCount}<span>기타 {otherCount}개</span>{/if}
     {#if store.selected.size > 1}<span>{store.selected.size}개 선택 · {fmtSize(selSize)}</span>{/if}
     {#if culling}
-      <span class="cull">빠른 고르기 · <b class="pick">남김 {culling.picked}</b> · <b class="reject">버림 {culling.rejected}</b> · 미정 {culling.unflagged}</span>
+      <span class="cull" title="P 남김 · X 버림 · U 남김·버림 지우기 · 1~5 별점 · 0 별점 지우기">빠른 고르기 · <b class="pick">남김 {culling.picked}</b> · <b class="reject">버림 {culling.rejected}</b> · 미정 {culling.unflagged}</span>
     {/if}
     <span class="spacer"></span>
     <button class="bg-chip" class:busy={!!bgLabel} onclick={() => (bgOpen = !bgOpen)} title="백그라운드 작업 보기·켜기·끄기">

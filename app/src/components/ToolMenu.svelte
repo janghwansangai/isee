@@ -50,8 +50,9 @@
   </button>
   {#if open}
     <div class="menu" class:left={align === "left"} role="menu" aria-label={group.label}>
+      <!-- 제목 줄: 누르는 항목과 헷갈리지 않게 아이콘에 상자를 두르지 않고, 아래에 줄을 긋는다 -->
       <div class="head">
-        <span class="chip big"><Icon name={group.icon} size={20} weight={1.8} /></span>
+        <span class="hic"><Icon name={group.icon} size={16} weight={2} /></span>
         <div class="htext"><b>{group.label}</b><span>{group.desc}</span></div>
       </div>
       {#each group.items as it, i (i)}
@@ -124,11 +125,6 @@
     color: var(--tone);
     background: var(--tone-soft);
   }
-  .chip.big {
-    width: 40px;
-    height: 40px;
-    border-radius: 11px;
-  }
   .label {
     font-weight: 600;
   }
@@ -164,9 +160,17 @@
   }
   .head {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 8px 10px;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 4px 6px;
+    padding: 4px 4px 10px;
+    border-bottom: 1px solid var(--border);
+    cursor: default;
+  }
+  .hic {
+    display: flex;
+    padding-top: 1px;
+    color: var(--tone);
   }
   .htext {
     display: flex;
@@ -174,7 +178,8 @@
     gap: 2px;
   }
   .htext b {
-    font-size: 14px;
+    font-size: 13px;
+    color: var(--tone);
   }
   .htext span {
     font-size: 12px;
@@ -227,6 +232,8 @@
   .d {
     font-size: 12px;
     color: var(--text-dim);
+    /* 한글이 낱자 단위로 끊기지 않게 ("다 음 사진" 대신 "다음 사진") */
+    word-break: keep-all;
   }
   .key {
     font-size: 11px;

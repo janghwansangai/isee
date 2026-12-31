@@ -16,6 +16,7 @@ import {
   type CloudProgress,
   type ConvertSpec,
   type Entry,
+  type FolderPeek,
   type Mark,
   type PasteProgress,
   type Place,
@@ -41,7 +42,8 @@ export type Dialog =
   | { type: "watermark"; paths: string[] }
   | { type: "batchRename"; paths: string[] }
   /** 휴지통으로 보내기 전에 묻기 (store.confirmTrash). head: 무엇을 지우는지 한 줄, names: 파일 이름 몇 개 */
-  | { type: "confirmTrash"; head: string; names: string[]; more: number; dirs: number; resolve: (ok: boolean) => void };
+  /** peek: 지울 폴더 안에 든 것, ask: false면 묻기를 꺼 두었지만 안 보이는 파일이 있어 이번만 묻는 것 */
+  | { type: "confirmTrash"; head: string; names: string[]; more: number; dirs: number; peek: FolderPeek | null; ask: boolean; resolve: (ok: boolean) => void };
 
 const DEFAULT_SETTINGS: Settings = {
   kinds: { image: true, video: false, pdf: false, doc: false, other: false },
@@ -551,22 +553,27 @@ class Store {
   }
 
   /** 휴지통으로 보내기 전에 한 번 묻는다. 설정에서 끄면(파일 메뉴 › 휴지통으로 보내기 전에 묻기) 바로 true.
-   *  dirs: 그중 폴더 수, photos: 모두 사진이면 "사진 N장", head: 무엇을 지우는지 직접 쓴 한 줄. 보내면 true. */
-  confirmTrash(paths: string[], o: { dirs?: number; photos?: boolean; head?: string } = {}): Promise<boolean> {
-    if (!paths.length) return Promise.resolve(false);
-    if (!this.settings.confirm_trash) return Promise.resolve(true);
-    const dirs = o.dirs ?? 0;
+   *  folders: 그중 폴더 경로 (안에 든 것을 세어 보여 준다), photos: 모두 사진이면 "사진 N장",
+   *  head: 무엇을 지우는지 직접 쓴 한 줄. 보내면 true.
+   *  폴더 안에 지금 보기에서 꺼 둔 종류의 파일(예: 이미지만 볼 때 한글 문서)이 있으면 묻기를 꺼 두었어도 묻는다. */
+  async confirmTrash(paths: string[], o: { folders?: string[]; photos?: boolean; head?: string } = {}): Promise<boolean> {
+    if (!paths.length) return false;
+    const folders = o.folders ?? [];
+    const peek = folders.length ? await api.peekFolders(folders).catch(() => null) : null;
+    const ask = this.settings.confirm_trash;
+    if (!ask && !peek?.hidden) return true;
+    const dirs = folders.length;
     const files = paths.length - dirs;
     const one = paths.length === 1 ? `'${baseName(paths[0])}'${dirs ? " 폴더" : ""}` : "";
     const what = o.photos ? `사진 ${files.toLocaleString()}장` : `파일 ${files.toLocaleString()}개`;
-    const folders = `폴더 ${dirs.toLocaleString()}개`;
+    const dirText = `폴더 ${dirs.toLocaleString()}개`;
     // 장은 받침이 있어 "과", 개는 "와"
-    const count = dirs && files ? `${what}${o.photos ? "과" : "와"} ${folders}` : dirs ? folders : what;
+    const count = dirs && files ? `${what}${o.photos ? "과" : "와"} ${dirText}` : dirs ? dirText : what;
     const names = paths.length > 1 ? paths.slice(0, 3).map(baseName) : [];
     return new Promise((resolve) => {
       // 이미 묻는 중이면 앞의 것은 취소로 끝낸다 (메뉴를 두 번 눌렀을 때)
       if (this.dialog?.type === "confirmTrash") this.dialog.resolve(false);
-      this.dialog = { type: "confirmTrash", head: o.head ?? (one || count), names, more: paths.length - names.length, dirs, resolve };
+      this.dialog = { type: "confirmTrash", head: o.head ?? (one || count), names, more: paths.length - names.length, dirs, peek, ask, resolve };
     });
   }
 
@@ -574,23 +581,23 @@ class Store {
     const paths = this.targets();
     if (!paths.length) return;
     const picked = new Set(paths);
-    let dirs = 0,
-      photos = 0;
+    const folders: string[] = [];
+    let photos = 0;
     for (const e of this.entries) {
       if (!picked.has(e.path)) continue;
-      if (e.kind === "dir") dirs++;
+      if (e.kind === "dir") folders.push(e.path);
       else if (e.kind === "image") photos++;
     }
-    if (!(await this.confirmTrash(paths, { dirs, photos: photos > 0 && photos === paths.length - dirs }))) return;
+    if (!(await this.confirmTrash(paths, { folders, photos: photos > 0 && photos === paths.length - folders.length }))) return;
     const r = await api.trash(paths);
     this.report(r, "휴지통으로 보냈습니다", true);
-    if (dirs > 0) this.treeTick++;
+    if (folders.length > 0) this.treeTick++;
     await this.reload();
   }
 
   /** 왼쪽 폴더 목록에서 폴더 하나를 휴지통으로 (안의 파일도 함께, 되돌리기 가능) */
   async trashFolder(path: string) {
-    if (!(await this.confirmTrash([path], { dirs: 1 }))) return;
+    if (!(await this.confirmTrash([path], { folders: [path] }))) return;
     const r = await api.trash([path]);
     this.report(r, "휴지통으로 보냈습니다", true);
     if (!r.ok.length) return;

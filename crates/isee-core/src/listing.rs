@@ -285,6 +285,92 @@ fn is_bundle(path: &Path) -> bool {
             })
 }
 
+/// 폴더를 휴지통으로 보내기 전에 안에 든 것 (peek_folders)
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct FolderPeek {
+    /// 하위 폴더까지 모두 센 사진 수, 사진이 아닌 파일 수, 하위 폴더 수
+    pub images: usize,
+    pub files: usize,
+    pub dirs: usize,
+    /// 지금 보기에서 꺼 둔 종류(예: 이미지만 볼 때 한글 문서)라 화면에 안 나오는 파일 수
+    pub hidden: usize,
+    /// 그 이름 앞에서부터 몇 개. 하위 폴더 안이면 "자료/명단.xlsx"처럼 지울 폴더부터의 경로
+    pub hidden_names: Vec<String>,
+    /// 너무 많아 다 세지 못하고 멈췄으면 true (수는 그때까지 센 것)
+    pub truncated: bool,
+}
+
+/// 폴더(하위 폴더 포함) 안에 든 것을 센다. `shown`이 false인 종류의 파일은 이름을 `max_names`개까지 모은다.
+/// .DS_Store·Thumbs.db 같은 숨김·시스템 파일은 세지 않고, 앱 꾸러미(.app 등)와 바로 가기는 파일 하나로 센다.
+/// 가까운 것부터 보도록 위 폴더부터 차례로 읽고, `max_entries`개를 넘거나 `deadline`이 지나면 멈춘다.
+pub fn peek_folders(
+    roots: &[PathBuf],
+    shown: impl Fn(Kind) -> bool,
+    max_names: usize,
+    max_entries: usize,
+    deadline: std::time::Instant,
+) -> FolderPeek {
+    let mut out = FolderPeek::default();
+    let sep = std::path::MAIN_SEPARATOR.to_string();
+    let mut queue = std::collections::VecDeque::new();
+    for r in roots {
+        // 폴더를 여러 개 지우면 이름 앞에 어느 폴더인지 붙인다
+        let prefix = if roots.len() > 1 {
+            r.file_name().map(|n| format!("{}{sep}", nfc(&n.to_string_lossy()))).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        queue.push_back((r.clone(), prefix));
+    }
+    let mut seen = 0usize;
+    while let Some((dir, prefix)) = queue.pop_front() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let mut items: Vec<(String, PathBuf, bool)> = rd
+            .filter_map(|de| de.ok())
+            .filter_map(|de| {
+                let name = de.file_name().to_string_lossy().into_owned();
+                if is_hidden(&name) {
+                    return None;
+                }
+                let path = de.path();
+                // 바로 가기(심볼릭 링크)는 따라가지 않는다: 휴지통으로 가는 것은 링크뿐이다
+                let is_dir = de.file_type().is_ok_and(|t| t.is_dir()) && !is_bundle(&path);
+                Some((nfc(&name).into_owned(), path, is_dir))
+            })
+            .collect();
+        items.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| natord::compare_ignore_case(&a.0, &b.0)));
+        for (name, path, is_dir) in items {
+            seen += 1;
+            if seen > max_entries || (seen.is_multiple_of(256) && std::time::Instant::now() > deadline) {
+                out.truncated = true;
+                return out;
+            }
+            if is_dir {
+                out.dirs += 1;
+                queue.push_back((path, format!("{prefix}{name}{sep}")));
+                continue;
+            }
+            let kind = if path.is_dir() { Kind::Other } else { kind_of(&path) };
+            if kind == Kind::Image {
+                out.images += 1;
+            } else {
+                out.files += 1;
+            }
+            if !shown(kind) {
+                out.hidden += 1;
+                if out.hidden_names.len() < max_names {
+                    out.hidden_names.push(format!("{prefix}{name}"));
+                }
+            }
+        }
+        if std::time::Instant::now() > deadline && !queue.is_empty() {
+            out.truncated = true;
+            return out;
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct DirNode {
     pub name: String,
@@ -513,6 +599,30 @@ fn cloud_folders(home: Option<&Path>) -> Vec<Place> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn peek_folders_counts_and_names_hidden_kinds() {
+        use super::*;
+        let root = std::env::temp_dir().join(format!("isee-peek-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("자료/깊은")).unwrap();
+        for f in ["a.jpg", "학급문집.hwp", ".DS_Store", "Thumbs.db"] {
+            std::fs::write(root.join(f), b"x").unwrap();
+        }
+        std::fs::write(root.join("자료/명단.xlsx"), b"x").unwrap();
+        std::fs::write(root.join("자료/b.png"), b"x").unwrap();
+        std::fs::write(root.join("자료/깊은/c.mp4"), b"x").unwrap();
+        let far = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let p = peek_folders(std::slice::from_ref(&root), |k| k == Kind::Image, 2, 1000, far);
+        assert_eq!((p.images, p.files, p.dirs, p.hidden, p.truncated), (2, 3, 2, 3, false));
+        let s = std::path::MAIN_SEPARATOR;
+        // 위 폴더 것부터, 이름 2개까지
+        assert_eq!(p.hidden_names, vec!["학급문집.hwp".to_string(), format!("자료{s}명단.xlsx")]);
+        // 한도를 넘으면 멈춘다
+        let p = peek_folders(std::slice::from_ref(&root), |k| k == Kind::Image, 2, 2, far);
+        assert!(p.truncated);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     use super::*;
 
     #[test]

@@ -436,6 +436,28 @@ async fn trash(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<OpRe
     Ok(OpResult { ok, failed })
 }
 
+/// 폴더를 휴지통으로 보내기 전에 안에 든 것을 센다. 지금 보기에서 꺼 둔 종류(예: 이미지만 볼 때 한글 문서)의
+/// 파일 이름도 몇 개 알려 줘서, 비어 보이는 폴더를 지우다 문서까지 버리는 일을 막는다. 큰 폴더는 1.5초에서 멈춘다.
+#[tauri::command]
+async fn peek_folders(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<listing::FolderPeek> {
+    let k = state.settings.lock().kinds;
+    let roots: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let shown = |kind: Kind| match kind {
+            Kind::Dir => true,
+            Kind::Image => k.image,
+            Kind::Video => k.video,
+            Kind::Pdf => k.pdf,
+            Kind::Doc => k.doc,
+            Kind::Other => k.other,
+        };
+        let deadline = Instant::now() + std::time::Duration::from_millis(1500);
+        listing::peek_folders(&roots, shown, 3, 200_000, deadline)
+    })
+    .await
+    .map_err(err)
+}
+
 /// 휴지통을 연다. 맥은 마지막으로 보낸 파일을 골라 둔 채로 연다: 이렇게 열어야 구글 드라이브에서 지운 것도
 /// 함께 보인다 (휴지통 폴더만 열면 이 맥의 파일만 보임). 되돌렸거나 휴지통을 비워 그 파일이 없으면 휴지통 폴더를 연다.
 /// 윈도우는 휴지통 창을 연다.
@@ -2190,6 +2212,7 @@ pub fn run() {
             set_viewer_active,
             file_info,
             trash,
+            peek_folders,
             transfer,
             clip_files,
             paste_files,

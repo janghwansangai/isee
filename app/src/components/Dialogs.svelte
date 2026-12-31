@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { store } from "../lib/store.svelte";
-  import { api, baseName, isInside, isMac } from "../lib/api";
+  import { api, baseName, isInside, isMac, type FolderPeek } from "../lib/api";
   import ConvertValueDialog from "./ConvertValueDialog.svelte";
   import WatermarkDialog from "./WatermarkDialog.svelte";
   import BatchRenameDialog from "./BatchRenameDialog.svelte";
@@ -12,6 +12,19 @@
   /** 휴지통 확인 창: 다음부터 묻지 않기 */
   let never = $state(false);
   let okBtn = $state<HTMLButtonElement>();
+  let cancelBtn = $state<HTMLButtonElement>();
+
+  /** 지울 폴더 안에 든 것 한 줄 */
+  function insideText(p: FolderPeek): string {
+    const n = (v: number) => v.toLocaleString();
+    const parts = [
+      p.images ? `사진 ${n(p.images)}장` : "",
+      p.files ? `다른 파일 ${n(p.files)}개` : "",
+      p.dirs ? `하위 폴더 ${n(p.dirs)}개` : "",
+    ].filter(Boolean);
+    if (!parts.length) return "빈 폴더입니다.";
+    return `폴더 안: ${parts.join(" · ")}${p.truncated ? " 넘게 (너무 많아 다 세지 못함)" : ""} — 모두 함께 갑니다.`;
+  }
 
   // 대화상자가 열리면 입력칸을 채우고, 이름 바꾸기는 확장자를 뺀 부분만 선택한다
   $effect(() => {
@@ -20,8 +33,9 @@
     value = d.type === "rename" ? d.name : d.type === "newFolder" ? "새 폴더" : "";
     never = false;
     queueMicrotask(() => {
-      // 휴지통 확인은 [휴지통으로] 단추에 포커스: Enter로 보내고 Esc로 취소
-      if (d.type === "confirmTrash") return okBtn?.focus();
+      // 휴지통 확인은 [휴지통으로] 단추에 포커스: Enter로 보내고 Esc로 취소.
+      // 화면에 안 보이는 파일까지 지우게 되면 [취소]에 포커스를 둬서 Enter로 바로 지우지 않게 한다
+      if (d.type === "confirmTrash") return (d.peek?.hidden ? cancelBtn : okBtn)?.focus();
       // 빠른 이동 폴더 창은 입력칸 대신 [완료] 단추가 묶여 있다
       const el: HTMLElement | undefined = input;
       if (!(el instanceof HTMLInputElement)) return el?.focus();
@@ -98,7 +112,8 @@
     if (e.key === "Escape") close();
     if (e.key === "Enter" && (store.dialog?.type === "rename" || store.dialog?.type === "newFolder")) submit();
     // 단추에 포커스가 있으면 그 단추가 눌린다 (취소에서 Enter는 취소)
-    if (e.key === "Enter" && store.dialog?.type === "confirmTrash" && !(e.target instanceof HTMLButtonElement)) {
+    const d = store.dialog;
+    if (e.key === "Enter" && d?.type === "confirmTrash" && !d.peek?.hidden && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       answerTrash(true);
     }
@@ -138,17 +153,36 @@
         {#if d.names.length}
           <p class="names">{d.names.join(" · ")}{#if d.more > 0}<span>{` 외 ${d.more.toLocaleString()}개`}</span>{/if}</p>
         {/if}
+        {#if d.peek}
+          {@const p = d.peek}
+          <p class="inside">{insideText(p)}</p>
+          {#if p.hidden}
+            {@const rest = p.hidden - p.hidden_names.length}
+            <div class="warn" role="alert">
+              <b>지금 화면에 안 보이는 파일 {p.hidden.toLocaleString()}개{p.truncated ? " 넘게" : ""}도 함께 지워집니다</b>
+              <ul>
+                {#each p.hidden_names as name (name)}<li title={name}>{name}</li>{/each}
+                {#if rest > 0}<li class="rest">외 {rest.toLocaleString()}건</li>{/if}
+              </ul>
+              <span class="tip">보기 › 파일 종류에서 문서·기타 파일 등을 켜면 볼 수 있습니다.</span>
+            </div>
+          {/if}
+        {/if}
         <p class="desc">
-          {#if d.dirs}폴더 안의 사진과 파일도 모두 함께 갑니다.{/if}
+          {#if d.dirs && !d.peek}폴더 안의 사진과 파일도 모두 함께 갑니다.{/if}
           휴지통에서 되살릴 수 있고, 보낸 바로 뒤에는 {isMac ? "⌘" : "Ctrl+"}Z로 되돌릴 수 있습니다.
         </p>
-        <label class="never">
-          <input type="checkbox" bind:checked={never} />
-          다음부터 묻지 않고 바로 휴지통으로
-        </label>
-        {#if never}<p class="hint">다시 묻게 하려면 메뉴 파일 › 휴지통으로 보내기 전에 묻기를 켜세요.</p>{/if}
+        {#if d.ask}
+          <label class="never">
+            <input type="checkbox" bind:checked={never} />
+            다음부터 묻지 않고 바로 휴지통으로
+          </label>
+          {#if never}<p class="hint">다시 묻게 하려면 메뉴 파일 › 휴지통으로 보내기 전에 묻기를 켜세요.</p>{/if}
+        {:else}
+          <p class="hint flat">묻기를 꺼 두었지만, 안 보이는 파일이 있어 이번만 묻습니다.</p>
+        {/if}
         <div class="actions">
-          <button class="btn" onclick={() => answerTrash(false)}>취소</button>
+          <button class="btn" bind:this={cancelBtn} onclick={() => answerTrash(false)}>취소</button>
           <button class="btn danger" bind:this={okBtn} onclick={() => answerTrash(true)}>휴지통으로</button>
         </div>
       {:else if store.dialog.type === "convertValue"}
@@ -249,6 +283,45 @@
     margin: 6px 0 0 22px;
     font-size: 11.5px;
     color: var(--text-faint);
+  }
+  .hint.flat {
+    margin: 10px 0 0;
+  }
+  .inside {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+  }
+  .warn {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--danger-border);
+    background: var(--danger-bg);
+    font-size: 12.5px;
+  }
+  .warn b {
+    color: var(--danger-text);
+  }
+  .warn ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .warn li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    word-break: break-all;
+  }
+  .warn li.rest {
+    color: var(--text-dim);
+  }
+  .warn .tip {
+    font-size: 11.5px;
+    color: var(--text-dim);
   }
   .dialog :global(.actions) {
     display: flex;

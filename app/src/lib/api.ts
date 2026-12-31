@@ -337,6 +337,16 @@ export interface OpResult {
   failed: { path: string; error: string }[];
 }
 
+/** 폴더를 휴지통으로 보내기 전에 안에 든 것 (하위 폴더 포함). hidden: 지금 보기에서 꺼 둔 종류라 화면에 안 나오는 파일 */
+export interface FolderPeek {
+  images: number;
+  files: number;
+  dirs: number;
+  hidden: number;
+  hidden_names: string[];
+  truncated: boolean;
+}
+
 /** 붙여넣기 결과 */
 export interface PasteResult extends OpResult {
   /** 옮겼다 (아니면 복사) */
@@ -426,6 +436,7 @@ export const api = {
   setViewerActive: (active: boolean) => invoke("set_viewer_active", { active }),
   fileInfo: (path: string) => invoke<Info>("file_info", { path }),
   trash: (paths: string[]) => invoke<OpResult>("trash", { paths }),
+  peekFolders: (paths: string[]) => invoke<FolderPeek>("peek_folders", { paths }),
   transfer: (paths: string[], dest: string, copy: boolean) =>
     invoke<OpResult>("transfer", { paths, dest, copy }),
   /** ⌘C·⌘X: 클립보드에 담기 (운영체제 클립보드에도 담았으면 true) */

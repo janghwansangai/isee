@@ -42,6 +42,8 @@
     return n;
   });
   let counts = $derived(store.cullCounts());
+  /** U로 지울 사진: 고른(또는 보고 있는) 사진 가운데 남김·버림 표시가 있는 것 */
+  let flagged = $derived(store.imageTargets().filter((p) => store.marks[p]?.flag).length);
   /** 비교할 사진: 고른 사진, 빠른 고르기 중이면 남김 표시한 사진 */
   let cmp = $derived(store.compareTargets());
 
@@ -56,9 +58,19 @@
       {
         icon: "flag",
         title: s.culling ? "빠른 고르기 끄기" : "빠른 고르기 켜기",
-        desc: "P 남김 · X 버림 · 1~5 별점, 누르면 바로 다음 사진",
+        desc: "P 남김 · X 버림 · U 지우기 · 1~5 별점, 누르면 바로 다음 사진",
         checked: s.culling,
         act: () => set({ culling: !s.culling }),
+      },
+      {
+        icon: "unflag",
+        title: "남김·버림 지우기",
+        desc: flagged
+          ? `${flagged.toLocaleString()}장을 다시 미정으로 · 별점은 그대로 (0 키로 지움)`
+          : "남김·버림 표시한 사진을 고른 뒤 누르세요",
+        key: "U",
+        disabled: !flagged,
+        act: act("ctx:flag:0"),
       },
       {
         icon: "compare",

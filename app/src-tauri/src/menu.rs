@@ -160,7 +160,7 @@ pub fn build(app: &AppHandle, s: &Settings) -> tauri::Result<(Menu<Wry>, Checks)
         &[
             &MenuItem::with_id(app, "edit", "사진 편집…", true, Some("CmdOrCtrl+E"))?,
             &MenuItem::with_id(app, "compare", "선택한 사진 비교", true, None::<&str>)?,
-            &check("culling", "빠른 고르기 모드 (P 남김 · X 버림 · 숫자 별점)", s.culling, None)?,
+            &check("culling", "빠른 고르기 모드 (P 남김 · X 버림 · U 지우기 · 숫자 별점)", s.culling, None)?,
             &MenuItem::with_id(app, "trash_rejected", "버린 사진 모두 휴지통으로", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "similar", "비슷한 사진 정리…", true, Some("CmdOrCtrl+Shift+S"))?,
