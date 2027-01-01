@@ -492,6 +492,30 @@ fn show_trash(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     }
 }
 
+/// Finder(탐색기)에서 여러 항목을 골라 둔 채로 연다. 다운로드 제거를 macOS가 iSee에 허락하지 않을 때
+/// 사용자가 Finder에서 직접 "다운로드 제거"를 하도록 폴더를 보여 주는 데 쓴다.
+#[tauri::command]
+fn reveal_paths(app: AppHandle, paths: Vec<String>) -> CmdResult<()> {
+    let paths: Vec<String> = paths.into_iter().filter(|p| Path::new(p).exists()).take(50).collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        app.run_on_main_thread(move || {
+            use objc2_foundation::{NSArray, NSString, NSURL};
+            let urls: Vec<_> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(p))).collect();
+            objc2_app_kit::NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&urls));
+        })
+        .map_err(err)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        reveal(paths[0].clone())
+    }
+}
+
 #[tauri::command]
 async fn transfer(
     state: State<'_, AppState>,
@@ -2235,6 +2259,7 @@ pub fn run() {
             cloud_fetch,
             cloud_stop,
             cloud_evict,
+            reveal_paths,
             organize_scan,
             organize_plan,
             organize_apply,

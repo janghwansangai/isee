@@ -346,7 +346,7 @@ class Store {
     // 처음 몇 장을 받아 보기 전에는 속도를 모르므로 초당 2MB로 대충 어림한다
     const guess = fmtDuration((est.bytes / 2e6) * 1000);
     const removal = est.can_evict
-      ? `· 이 화면의 "다운로드 제거" 단추를 누르면 iSee가 받은 사진만 한 번에 지웁니다.\n` +
+      ? `· 이 화면의 "다운로드 제거" 단추를 누르면 iSee가 받은 사진만 한 번에 지웁니다. macOS가 iSee에 허락하지 않으면(구글 드라이브 등) 사진이 든 폴더를 Finder에서 열어 드립니다.\n` +
         `· Finder에서 사진이나 폴더를 오른쪽 클릭 → "다운로드 제거"로도 할 수 있습니다.`
       : `· 파일 탐색기에서 폴더를 오른쪽 클릭 → "공간 확보"(OneDrive)로 지울 수 있습니다.`;
     const ok = await ask(
@@ -370,6 +370,24 @@ class Store {
     }
   }
 
+  /** macOS가 iSee에 다운로드 제거를 허락하지 않을 때 (구글 드라이브 등: 그 클라우드의 파일 권한이 앱마다 따로 있음).
+   *  Finder는 늘 할 수 있으므로 사진이 든 폴더를 골라 둔 채로 열고, 오른쪽 클릭 → 다운로드 제거를 안내한다. */
+  async evictInFinder(count: number, bytes: number, denied: number, folders: string[], provider: string | null) {
+    const done = count ? `${count.toLocaleString()}장(${fmtSize(bytes)})은 제거했습니다. ` : "";
+    const where = provider ?? "클라우드";
+    const n = folders.length;
+    const names = folders.slice(0, 3).map(baseName).join(", ") + (n > 3 ? ` 외 ${n - 3}개` : "");
+    const ok = await ask(
+      `${done}나머지 ${denied.toLocaleString()}장은 macOS가 iSee에 ${where} 파일의 다운로드 제거를 허락하지 않아 지우지 못했습니다.\n\n` +
+        `대신 Finder에서 한 번에 지울 수 있게 사진이 든 폴더 ${n}개(${names})를 골라 둔 채로 열어 드릴게요.\n\n` +
+        `Finder에서 골라 둔 폴더를 오른쪽 클릭 → "다운로드 제거"를 누르세요.\n` +
+        `· ${where}의 사진은 지워지지 않고, iSee의 분석 결과도 그대로입니다.\n` +
+        `· 그 폴더에서 이 컴퓨터에 받아 둔 다른 파일도 함께 비워집니다 ("오프라인으로 사용 가능"을 켠 것은 빼고). 다시 열면 그때 받아 옵니다.`,
+      { title: "Finder에서 다운로드 제거", kind: "info", okLabel: "Finder에서 열기", cancelLabel: "닫기" },
+    );
+    if (ok) await api.revealPaths(folders).catch((e) => this.showToast(`Finder를 열지 못했습니다: ${e}`, { error: true }));
+  }
+
   /** iSee가 내려받은 사진의 다운로드를 제거할지 묻고 제거한다 (클라우드의 사진은 그대로). 제거하면 true */
   async evictCloud(count: number, bytes: number, provider: string | null): Promise<boolean> {
     const ok = await ask(
@@ -382,6 +400,11 @@ class Store {
     if (!ok) return false;
     try {
       const r = await api.cloudEvict();
+      if (r.denied) {
+        await this.evictInFinder(r.count, r.bytes, r.denied, r.folders, r.provider ?? provider);
+        this.reload();
+        return true;
+      }
       if (r.failed)
         this.showToast(
           `${r.count.toLocaleString()}장(${fmtSize(r.bytes)})의 다운로드를 제거했고 ${r.failed.toLocaleString()}장은 제거하지 못했습니다` +

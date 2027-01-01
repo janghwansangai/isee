@@ -479,7 +479,11 @@ export const api = {
   cloudFetch: (sc: Scope, faces: boolean) =>
     invoke<CloudProgress>("cloud_fetch", { path: sc.path, extra: sc.extra, recursive: sc.recursive, faces }),
   cloudStop: () => invoke("cloud_stop"),
-  cloudEvict: () => invoke<{ count: number; bytes: number; failed: number; error: string | null }>("cloud_evict"),
+  /** denied: macOS가 iSee에 허락하지 않아 못 한 수 (구글 드라이브 등), folders: 그 사진이 든 폴더 */
+  cloudEvict: () =>
+    invoke<{ count: number; bytes: number; failed: number; error: string | null; denied: number; folders: string[]; provider: string | null }>("cloud_evict"),
+  /** Finder(탐색기)에서 여러 항목을 골라 둔 채로 연다 */
+  revealPaths: (paths: string[]) => invoke("reveal_paths", { paths }),
   similarReport: (sc: Scope, options: SimilarOptions) =>
     invoke<SimilarReport>("similar_report", { path: sc.path, options, extra: sc.extra, recursive: sc.recursive }),
   organizeScan: (paths: string[], folder: string, recursive: boolean) =>

@@ -28,20 +28,39 @@ pub fn download(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// 다운로드 제거가 안 된 까닭
+#[derive(Debug)]
+pub struct EvictError {
+    /// macOS가 iSee에 허락하지 않음. 구글 드라이브처럼 File Provider로 붙는 클라우드는 앱마다
+    /// "그 클라우드가 관리하는 파일" 권한이 따로 있어, 없으면 읽기 권한 오류(257)로 거절된다.
+    /// 이때는 Finder에서 직접 "다운로드 제거"를 하도록 안내한다 (Finder는 늘 할 수 있음).
+    pub denied: bool,
+    pub message: String,
+}
+
+impl std::fmt::Display for EvictError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// 이 컴퓨터에 받은 내용만 비우고 다시 클라우드에만 둔다 (파일은 지우지 않는다)
-pub fn evict(path: &Path) -> anyhow::Result<()> {
+pub fn evict(path: &Path) -> Result<(), EvictError> {
     #[cfg(target_os = "macos")]
     {
         use objc2_foundation::{NSFileManager, NSString, NSURL};
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-        NSFileManager::defaultManager()
-            .evictUbiquitousItemAtURL_error(&url)
-            .map_err(|e| anyhow::anyhow!("{}", e.localizedDescription()))
+        NSFileManager::defaultManager().evictUbiquitousItemAtURL_error(&url).map_err(|e| {
+            // NSFileReadNoPermissionError 257, NSFileWriteNoPermissionError 513
+            let code = e.code();
+            let cocoa = e.domain().to_string() == "NSCocoaErrorDomain";
+            EvictError { denied: cocoa && (code == 257 || code == 513), message: e.localizedDescription().to_string() }
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = path;
-        anyhow::bail!("이 컴퓨터에서는 iSee가 다운로드를 제거할 수 없습니다")
+        Err(EvictError { denied: false, message: "이 컴퓨터에서는 iSee가 다운로드를 제거할 수 없습니다".into() })
     }
 }
 
@@ -158,9 +177,15 @@ impl Progress {
 pub struct Evicted {
     pub count: usize,
     pub bytes: u64,
-    /// 제거하지 못한 수 (Finder에서 "오프라인으로 사용 가능"을 켠 폴더 등)
+    /// 제거하지 못한 수 (Finder에서 "오프라인으로 사용 가능"을 켠 폴더, 아래 denied 포함)
     pub failed: usize,
     pub error: Option<String>,
+    /// 그중 macOS가 iSee에 허락하지 않아 못 한 수 (구글 드라이브 등). Finder에서 지우도록 안내한다
+    pub denied: usize,
+    /// 허락받지 못한 사진이 든 폴더 (많은 순). Finder에서 골라 둔 채로 연다
+    pub folders: Vec<String>,
+    /// 그 폴더가 있는 클라우드 이름 (예: "구글 드라이브")
+    pub provider: Option<&'static str>,
 }
 
 pub type ProgressFn = Arc<dyn Fn(Progress) + Send + Sync>;
@@ -304,6 +329,7 @@ impl Fetcher {
         anyhow::ensure!(!self.progress().busy(), "내려받는 중에는 제거할 수 없습니다. 끝나거나 멈춘 뒤에 해 주세요.");
         let mut out = Evicted::default();
         let mut removed = Vec::new();
+        let mut folders: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         for (path, size) in self.inner.log.local() {
             match evict(Path::new(&path)) {
                 Ok(()) => {
@@ -313,11 +339,21 @@ impl Fetcher {
                 }
                 Err(e) => {
                     out.failed += 1;
-                    out.error.get_or_insert_with(|| e.to_string());
+                    if e.denied {
+                        out.denied += 1;
+                        if let Some(dir) = Path::new(&path).parent() {
+                            *folders.entry(dir.to_string_lossy().into_owned()).or_default() += 1;
+                        }
+                    }
+                    out.error.get_or_insert(e.message);
                 }
             }
         }
         self.inner.log.remove(&removed);
+        let mut folders: Vec<(String, usize)> = folders.into_iter().collect();
+        folders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out.folders = folders.into_iter().map(|f| f.0).collect();
+        out.provider = out.folders.first().and_then(|f| listing::cloud_drive(Path::new(f)));
         Ok(out)
     }
 

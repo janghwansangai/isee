@@ -46,6 +46,7 @@
 - 맥 WKWebView 인쇄는 반드시 `runOperationModalForWindow`(비동기). 동기 `runOperation`은 쪽이 끝없이 생겨 PDF가 1분에 1.3GB가 됐다. 개발 빌드는 `ISEE_PRINT_PDF=<경로>`면 인쇄 창 없이 PDF 저장 — 크기 감시와 함께 쓸 것.
 - 복사·붙여넣기 키: 맥은 편집 메뉴 항목(⌘C·⌘X·⌘V)이 받고, 글자 칸이면 화면이 `native_edit`로 웹뷰에 copy:/paste:를 돌려준다. 윈도우는 기본 메뉴 항목이 Ctrl+C 키를 보내 화면(JS)이 받는다. macOS는 앱이 몰래 클립보드 내용을 읽으면 허용 창을 띄울 수 있어, 우클릭 메뉴는 종류만 보고(`has_files`) 내용은 붙여넣을 때만 읽는다.
 - computer-use 배경 조작은 클립보드에 닿는 메뉴·키(⌘C·⌘V)를 막는다 → 그 확인만 전체 화면 제어로, 메뉴 막대를 직접 눌러서 했다 (한글 입력 중 도구의 cmd+c는 cmd+a로 가 버림). 다른 디스크로의 복사·진행 표시는 `hdiutil create -type SPARSEBUNDLE` 이미지를 붙여서 확인.
+- 맥 File Provider 클라우드(구글 드라이브 등)는 앱마다 "그 클라우드가 관리하는 파일" 권한(TCC `kTCCServiceFileProviderDomain`)이 따로 있다. 없으면 `evictUbiquitousItemAtURL`이 NSCocoaErrorDomain 257로 바로 거절되고(실제 iSee 0.1.19에서 186장 모두 실패), 허락 창이 떠 있는 동안 읽기는 멈춰 기다린다. 그래서 다운로드 제거는 거절되면 `Evicted.denied/folders`로 Finder에서 폴더를 골라 둔 채 열어 "다운로드 제거"를 안내한다(`store.evictInFinder`, 명령 `reveal_paths`). 터미널(Claude)에서 부르면 Claude의 권한으로 되므로 거절을 재현하려면 따로 띄운 .app으로 시험할 것. 시험용 앱(cloudtest)은 허락돼 실제로 지워졌다.
 - 클라우드 전용 파일은 읽으면 내려받기가 시작된다. 새 기능은 `listing::is_online_only`를 먼저 확인. 시험은 사용자 개인 구글 드라이브의 작은 폴더로 하고 끝나면 다운로드 제거.
 - 맥 한글 경로는 NFC로 통일(`listing::nfc`). 서명 인증서가 바뀌면 사용자의 폴더 접근 허용이 풀린다 — 같은 인증서 유지.
 - 액션은 커밋 SHA로 고정됨: 올릴 때 SHA를 직접 바꿀 것. 저장소는 2026-10-30부터 공개(무료 빌드 시간 때문). 서명 키는 GitHub 비밀값과 `~/.tauri`에만.

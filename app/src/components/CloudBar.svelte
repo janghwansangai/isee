@@ -55,6 +55,11 @@
     wasFetching = f;
   });
 
+  // Finder에서 다운로드를 제거하고 돌아오면 다시 센다 (받은 사진이 남아 있을 때만)
+  function onFocus() {
+    if (est && est.downloaded[0] > 0 && !fetching) loadSoon(300);
+  }
+
   async function startFetch() {
     working = true;
     try {
@@ -87,6 +92,8 @@
   let show = $derived(fetching || (!!est && (est.count > 0 || est.downloaded[0] > 0)));
   const label = (n: number) => `${n.toLocaleString()}장`;
 </script>
+
+<svelte:window onfocus={onFocus} />
 
 {#if show}
   <div class="cloudbar" class:banner>
